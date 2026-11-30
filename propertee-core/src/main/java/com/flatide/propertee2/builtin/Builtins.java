@@ -73,6 +73,17 @@ public final class Builtins {
     /** The gate every FILE_LINES read goes through (the interpreter's baton-releasing one). */
     public void setIoGate(LazyLines.Gate gate) { if (gate != null) this.ioGate = gate; }
 
+    /**
+     * How a wait off the baton is ended when its thread is stopped (spec v0.39.0): {@code arm}
+     * takes what ends it — killing a SHELL command — and returns what disarms it once the wait is
+     * over. The interpreter installs the scheduler's; without one nothing is ended.
+     */
+    public interface Interrupts { Runnable arm(Runnable interrupt); }
+
+    private Interrupts interrupts = interrupt -> () -> { };
+
+    public void setInterrupts(Interrupts interrupts) { if (interrupts != null) this.interrupts = interrupts; }
+
     /** FILE_LINES limits: the whole-use limit and the longest line, in bytes (non-positive keeps the current). */
     public void setFileLinesLimits(long loadLimitBytes, int maxLineBytes) {
         if (loadLimitBytes > 0) this.fileLinesLoadLimit = loadLimitBytes;
@@ -939,7 +950,7 @@ public final class Builtins {
                                       com.flatide.propertee2.task.TaskRunner taskRunner, String runId) {
         // SHELL runs a process through the host TaskRunner (the v1 com.flatide.propertee2.task contract). With the
         // default UnsupportedTaskRunner this surfaces as Result.error("...requires a host-provided TaskRunner...").
-        Shell shell = new Shell(taskRunner, runId);
+        Shell shell = new Shell(taskRunner, runId, interrupt -> b.interrupts.arm(interrupt));
         b.register("SHELL", Kind.BLOCKING, shell::run);
         b.shell = shell;   // after register(): registering "SHELL" retires any previous seam
 

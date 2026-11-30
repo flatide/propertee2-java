@@ -27,8 +27,15 @@ final class Shell {
 
     private final TaskRunner taskRunner;
     private final String runId;   // tags each TaskRequest so a host can group tasks by run (null when unset)
+    private final Builtins.Interrupts interrupts;   // kills the command when its thread is stopped (spec v0.39.0)
 
-    Shell(TaskRunner taskRunner, String runId) { this.taskRunner = taskRunner; this.runId = runId; }
+    Shell(TaskRunner taskRunner, String runId) { this(taskRunner, runId, interrupt -> () -> { }); }
+
+    Shell(TaskRunner taskRunner, String runId, Builtins.Interrupts interrupts) {
+        this.taskRunner = taskRunner;
+        this.runId = runId;
+        this.interrupts = interrupts;
+    }
 
     Object run(List<Object> args) {
         return run(args, null);
@@ -55,6 +62,10 @@ final class Shell {
         }
         // Once a task exists, always release it (finally) so a lightweight TaskRunner doesn't retain its
         // task map / output buffer / process handle on an exception or interrupt path.
+        String taskId = task.taskId;
+        Runnable disarm = interrupts.arm(() -> {
+            try { taskRunner.killTask(taskId); } catch (RuntimeException ignore) { /* best-effort */ }
+        });
         try {
             Task completed = waitForCompletion(task, observer);
             if (completed == null) {
@@ -76,6 +87,7 @@ final class Shell {
             if (observer != null) observer.completed(task, result, progressOutput(task.taskId));
             return result;
         } finally {
+            disarm.run();
             try { taskRunner.releaseTask(task.taskId); } catch (RuntimeException ignore) { /* best-effort */ }
         }
     }

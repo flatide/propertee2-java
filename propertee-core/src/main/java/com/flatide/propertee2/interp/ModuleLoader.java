@@ -109,7 +109,7 @@ final class ModuleLoader {
             if (f.parameterList() != null) {
                 f.parameterList().ID().forEach(id -> params.add(id.getText()));
             }
-            module.functions.put(name, new UserFunction(name, params, f.block(), module));
+            module.functions.put(name, new UserFunction(name, params, f.block(), module, UserFunction.onStopOf(f.block())));
         }
     }
 

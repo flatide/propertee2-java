@@ -16,8 +16,9 @@ import java.util.Set;
  * (spec v0.14.0, {@link Validator}).
  *
  * <ul>
- *   <li>{@code on error} comes right after the imports, at most once, and {@code on} is followed by
- *       {@code error}.</li>
+ *   <li>{@code on error} comes right after the imports, at most once; {@code on stop} is the last
+ *       statement of a function body (spec v0.39.0); {@code on} is followed by {@code error} or
+ *       {@code stop}.</li>
  *   <li>The value of a {@code return} starts on the {@code return} line — line breaks do not end
  *       statements, so a bare {@code return} would otherwise take the next line as its value.</li>
  *   <li>{@code break} and {@code continue} act on a loop around them in the same function body. A
@@ -45,7 +46,7 @@ public final class LoadChecks {
         List<Violation> found = new ArrayList<>();
         List<StatementContext> statements = root.statement();
         ErrorHandlerContext placed = !statements.isEmpty() && statements.get(0) instanceof ErrorHandlerStmtContext h
-                ? h.errorHandler() : null;
+                && h.errorHandler().ID().getText().equals("error") ? h.errorHandler() : null;
         walk(root, 0, placed, found);
         Violation first = null;
         for (Violation v : found) {
@@ -59,11 +60,19 @@ public final class LoadChecks {
         boolean outside = loopsAround == 0;
         switch (t) {
             case ErrorHandlerContext h -> {
-                if (h != placed) {
-                    report(placed != null ? "A script can have only one 'on error'"
-                            : "'on error' must come right after the imports", h.K_ON().getSymbol(), out);
+                switch (h.ID().getText()) {
+                    case "error" -> {
+                        if (h != placed) {
+                            report(placed != null ? "A script can have only one 'on error'"
+                                    : "'on error' must come right after the imports", h.K_ON().getSymbol(), out);
+                        }
+                    }
+                    case "stop" -> {
+                        String misplaced = onStopPlacement(h);
+                        if (misplaced != null) report(misplaced, h.K_ON().getSymbol(), out);
+                    }
+                    default -> report("Expected 'error' or 'stop' after 'on'", h.ID().getSymbol(), out);
                 }
-                if (!h.ID().getText().equals("error")) report("Expected 'error' after 'on'", h.ID().getSymbol(), out);
             }
             case BreakStmtContext b when outside -> report("'break' must be inside a loop", b.K_BREAK().getSymbol(), out);
             case FallbackBreakContext b when outside -> report("'break' must be inside a loop", b.K_BREAK().getSymbol(), out);
@@ -80,6 +89,22 @@ public final class LoadChecks {
             default -> { }
         }
         for (int i = 0; i < t.getChildCount(); i++) walk(t.getChild(i), loops, placed, out);
+    }
+
+    /** Where {@code on stop} may stand (spec v0.39.0): the last statement of a function body, once. */
+    private static String onStopPlacement(ErrorHandlerContext h) {
+        if (h.getParent() instanceof ErrorHandlerStmtContext stmt
+                && stmt.getParent() instanceof BlockContext body
+                && body.getParent() instanceof FunctionDefContext) {
+            StatementContext last = body.statement().get(body.statement().size() - 1);
+            if (last == stmt) return null;
+            if (isOnStop(last)) return "A function can have only one 'on stop'";
+        }
+        return "'on stop' must come at the end of a function";
+    }
+
+    static boolean isOnStop(StatementContext s) {
+        return s instanceof ErrorHandlerStmtContext h && h.errorHandler().ID().getText().equals("stop");
     }
 
     private static void sameLine(Token keyword, ExpressionContext value, List<Violation> out) {

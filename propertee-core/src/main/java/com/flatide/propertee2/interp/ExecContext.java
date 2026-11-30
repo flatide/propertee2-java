@@ -34,6 +34,8 @@ final class ExecContext {
     final Deque<MultiBuilder> setupBuilders;                  // active multi setup phases
     final Deque<DebugCallSite> callStack;                     // debugger :where — outermost first
     final WorkerShellObservation shellObservation;                     // monitored WORKER only
+    final MultiRun.Slot slot;                                 // WORKER: its place in its block (spec v0.39.0)
+    final MultiRun block;                                     // the block STOP_THREAD names threads of — WORKER's or MONITOR's
     final Deque<Interpreter.SetTracker> setTrackers = new ArrayDeque<>();   // open `otherwise` blocks that may set a variable
     int calls;                                                // script function calls running, for setTrackers
     // Script function calls running between the start of the run and here. Unlike `calls` it
@@ -48,7 +50,8 @@ final class ExecContext {
                         Deque<Map<String, Object>> frames,
                         Deque<MultiBuilder> setupBuilders,
                         Deque<DebugCallSite> callStack,
-                        WorkerShellObservation shellObservation, int depth) {
+                        WorkerShellObservation shellObservation, int depth,
+                        MultiRun.Slot slot, MultiRun block) {
         this.mode = mode;
         this.threadId = threadId;
         this.threadName = threadName;
@@ -61,34 +64,36 @@ final class ExecContext {
         this.callStack = callStack;
         this.shellObservation = shellObservation;
         this.depth = depth;
+        this.slot = slot;
+        this.block = block;
     }
 
     static ExecContext normal(Map<String, Object> globals,
                               Map<String, Map<String, Object>> moduleGlobals) {
         return new ExecContext(Mode.NORMAL, 0, "main", globals, globals, moduleGlobals, null,
-                new ArrayDeque<>(), new ArrayDeque<>(), new ArrayDeque<>(), null, 0);
+                new ArrayDeque<>(), new ArrayDeque<>(), new ArrayDeque<>(), null, 0, null, null);
     }
 
     /** {@code depth}: the call depth of the {@code multi} block that starts this worker. */
     static ExecContext worker(Map<String, Object> rootSnapshot,
                               Map<String, Map<String, Object>> moduleSnapshots,
                               ModuleInstance module, int threadId, String threadName,
-                              WorkerShellObservation shellObservation, int depth) {
+                              WorkerShellObservation shellObservation, int depth, MultiRun.Slot slot) {
         Map<String, Object> current = module == null
                 ? rootSnapshot : moduleSnapshots.get(module.identity());
         return new ExecContext(Mode.WORKER, threadId, threadName, current, rootSnapshot,
                 moduleSnapshots, module, new ArrayDeque<>(), new ArrayDeque<>(), new ArrayDeque<>(),
-                shellObservation, depth);
+                shellObservation, depth, slot, slot.block);
     }
 
     static ExecContext monitor(Map<String, Object> rootSnapshot,
                                Map<String, Map<String, Object>> moduleSnapshots,
-                               ModuleInstance module, int depth) {
+                               ModuleInstance module, int depth, MultiRun block) {
         Map<String, Object> current = module == null
                 ? rootSnapshot : moduleSnapshots.get(module.identity());
         return new ExecContext(Mode.MONITOR, -1, "monitor", current, rootSnapshot,
                 moduleSnapshots, module, new ArrayDeque<>(), new ArrayDeque<>(), new ArrayDeque<>(), null,
-                depth);
+                depth, null, block);
     }
 
     /** Enter a module without exposing the caller's locals; scheduler/debugger state stays shared. */
@@ -97,6 +102,6 @@ final class ExecContext {
         if (targetGlobals == null) throw new IllegalStateException("missing globals for " + target.identity());
         return new ExecContext(mode, threadId, threadName, targetGlobals, rootGlobalsView,
                 moduleGlobalsViews, target, new ArrayDeque<>(), setupBuilders, callStack, shellObservation,
-                depth);
+                depth, slot, block);
     }
 }

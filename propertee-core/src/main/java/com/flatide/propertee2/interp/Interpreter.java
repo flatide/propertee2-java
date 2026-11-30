@@ -7,6 +7,7 @@ import com.flatide.propertee2.coop.Coop;
 import com.flatide.propertee2.coop.Fiber;
 import com.flatide.propertee2.coop.FiberState;
 import com.flatide.propertee2.coop.Scheduler;
+import com.flatide.propertee2.coop.ThreadStop;
 import com.flatide.propertee2.host.PlatformProvider;
 import com.flatide.propertee2.module.ModuleResolver;
 import com.flatide.propertee2.parser.ProperTeeParser.*;
@@ -93,6 +94,9 @@ public final class Interpreter {
         this.coop = coop;
         this.builtins = Builtins.standard(platform, taskRunner, runId);
         this.builtins.setIoGate(ioGate);   // FILE_LINES reads release the baton where that is safe
+        // A SHELL command is killed when its thread is stopped (spec v0.39.0); the scheduler is
+        // read at the call, as each run has its own.
+        this.builtins.setInterrupts(interrupt -> coop.scheduler().onStop(interrupt));
         this.externals = externals;
         this.hiddenKeywords = hiddenKeywords;
         this.ignoredFunctions = ignoredFunctions;
@@ -428,9 +432,33 @@ public final class Interpreter {
         void created(int id, String name, Integer parentId, String resultKeyName);
         void completed(int id, Object result);
         void error(int id, Throwable error);
+        /**
+         * Another thread ended this one — {@code STOP_THREAD}/{@code KILL_THREAD} (spec v0.39.0);
+         * {@code value} is what its {@code on stop} block returned, or {@code {}}. An observer that
+         * does not know the state sees an error, so the thread does not stay running.
+         */
+        default void stopped(int id, Object value) { error(id, new IllegalStateException("Thread stopped")); }
     }
 
     private ThreadObserver threadObserver = null;
+    /** The workers that have not ended, by thread id, for a host's stop (spec v0.39.0). */
+    private final Map<Integer, MultiRun.Slot> liveSlots = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * Host API (spec v0.39.0): stop or kill one {@code multi} worker from outside the run, as
+     * {@code STOP_THREAD}/{@code KILL_THREAD} do from a script — a worker waiting for its turn
+     * never starts, a running one ends at its next stop point, after its {@code on stop} block
+     * unless {@code kill}. Thread-safe: the stop is carried out on the baton
+     * ({@link Scheduler#runOnBaton}). {@code threadId} is the id the {@link ThreadObserver} was
+     * given. False when no worker of that id has yet to end: an ended one, the main thread (0), an
+     * unknown id, or a run that is over.
+     */
+    public boolean stopThread(int threadId, boolean kill) {
+        MultiRun.Slot slot = liveSlots.get(threadId);
+        if (slot == null || slot.ended) return false;
+        int kind = kill ? ThreadStop.KILL : ThreadStop.STOP;
+        return coop.scheduler().runOnBaton("host-stop-" + threadId, () -> stopThread(slot, kind));
+    }
     private final java.util.concurrent.atomic.AtomicInteger workerIdSeq =
             new java.util.concurrent.atomic.AtomicInteger(0);          // 0 reserved for the main thread
 
@@ -573,14 +601,31 @@ public final class Interpreter {
         int[] tids = new int[pending.size()];
         WorkerShellObservation[] observations = hasMonitor && m.resultVar != null
                 ? new WorkerShellObservation[pending.size()] : null;
+        // The block as STOP_THREAD/KILL_THREAD see it (spec v0.39.0): one slot per worker, by key.
+        MultiRun run = new MultiRun();
+        MultiRun.Slot[] slots = new MultiRun.Slot[pending.size()];
         for (int i = 0; i < pending.size(); i++) {
             tids[i] = workerIdSeq.incrementAndGet();              // 1, 2, ... (the main thread is the host's id 0)
             MultiBuilder.Pending p = pending.get(i);
             if (observations != null) {
                 observations[i] = new WorkerShellObservation(tids[i], p.funcName(), p.key());
             }
+            slots[i] = new MultiRun.Slot(p.key(), tids[i], run);
+            run.slots.put(p.key(), slots[i]);
+            liveSlots.put(tids[i], slots[i]);
             if (threadObserver != null) threadObserver.created(tids[i], p.funcName(), 0, p.key());
         }
+        // A worker stopped while it waits for its turn ends here and never starts; it took no slot,
+        // so it admits no other.
+        run.endUnstarted = slot -> {
+            slot.ended = true;
+            liveSlots.remove(slot.tid);
+            Object value = Values.emptyObject();
+            collection.put(slot.key, Result.stopped(value));
+            if (threadObserver != null) threadObserver.stopped(slot.tid, value);
+            remaining.decrementAndGet();
+            signalParent.run();
+        };
 
         // Admission gate (spec v0.19.0 `limit K`): at most `limit` workers exist concurrently.
         // The first K spawn below; each finishing worker admits the next in its finally —
@@ -593,13 +638,15 @@ public final class Interpreter {
         Runnable[] admitNext = new Runnable[1];
         admitNext[0] = () -> {
             int i = nextToAdmit.getAndIncrement();
+            while (i < pending.size() && slots[i].ended) i = nextToAdmit.getAndIncrement();   // stopped before its turn
             if (i >= pending.size()) return;
             MultiBuilder.Pending p = pending.get(i);
             int tid = tids[i];
+            MultiRun.Slot slot = slots[i];
             WorkerShellObservation observation = observations != null ? observations[i] : null;
-            s.spawn(p.key(), () -> ScopedValue.where(
+            slot.fiber = s.spawn(p.key(), () -> ScopedValue.where(
                     CTX, ExecContext.worker(snapshot, moduleSnapshots, p.module(),
-                            tid, p.funcName(), observation, depth)).run(() -> {
+                            tid, p.funcName(), observation, depth, slot)).run(() -> {
                 try {
                     // A worker that gets the baton after the run was aborted (admitted by a dying
                     // one, or spawned just before the abort) must not start: without this its
@@ -623,6 +670,12 @@ public final class Interpreter {
                     // cancelled run's thread list shows this worker as running forever.
                     if (threadObserver != null) threadObserver.error(tid, e);
                     throw e;
+                } catch (ThreadStop e) {
+                    // Another thread ended this one (spec v0.39.0): not an error, nothing reported.
+                    // The value is what its `on stop` block returned (callUserInContext ran it).
+                    Object value = slot.stopValue != null ? slot.stopValue : Values.emptyObject();
+                    collection.put(p.key(), Result.stopped(value));
+                    if (threadObserver != null) threadObserver.stopped(tid, value);
                 } catch (Throwable e) {
                     // TeeError, a stray control-flow signal, or a Java Error out of the body (a host
                     // function whose class could not be initialized, a stack overflow): never
@@ -633,12 +686,17 @@ public final class Interpreter {
                     collection.put(p.key(), Result.error(pos));
                     if (threadObserver != null) threadObserver.error(tid, e);
                 } finally {
+                    slot.ended = true;
+                    liveSlots.remove(tid);
                     remaining.decrementAndGet();
                     admitNext[0].run();       // free the slot before releasing the parent
                     signalParent.run();
                 }
             }));
         };
+        // A worker running this block passes a stop it is given on to the block's threads.
+        MultiRun.Slot owner = ec().slot;
+        if (owner != null) owner.nested.add(run);
         int seats = Math.min(limit, pending.size());
         for (int i = 0; i < seats; i++) admitNext[0].run();
 
@@ -652,7 +710,7 @@ public final class Interpreter {
                     // result collection (a consistent snapshot even if the body suspends), same
                     // globals purity as workers.
                     Runnable tick = () -> {
-                        ExecContext mctx = ExecContext.monitor(snapshot, moduleSnapshots, enclosingModule, depth);
+                        ExecContext mctx = ExecContext.monitor(snapshot, moduleSnapshots, enclosingModule, depth, run);
                         Map<String, Object> iterScope = new LinkedHashMap<>();
                         if (resultVarName != null) {
                             iterScope.put(resultVarName, monitorCollection(collection, pending, observations));
@@ -682,6 +740,8 @@ public final class Interpreter {
             DebugQuit requested = debugQuit.get();
             if (requested != null) throw requested;
             throw e;
+        } finally {
+            if (owner != null) owner.nested.remove(run);
         }
     }
 
@@ -1127,7 +1187,7 @@ public final class Interpreter {
         if (f.parameterList() != null) {
             for (var id : f.parameterList().ID()) params.add(id.getText());
         }
-        UserFunction fn = new UserFunction(name, params, f.block(), ec().module);
+        UserFunction fn = new UserFunction(name, params, f.block(), ec().module, UserFunction.onStopOf(f.block()));
         if (ec().module == null) functions.put(name, fn);
         else ec().module.functions.put(name, fn);
     }
@@ -1644,6 +1704,7 @@ public final class Interpreter {
         // so their errors carry the call site's line:col (catalog builtin errors are positionless).
         if (name.equals("FAIL")) return doFail(args, ctx);
         if (name.equals("UNWRAP")) return doUnwrap(args, ctx);
+        if (name.equals("STOP_THREAD") || name.equals("KILL_THREAD")) return doStopThread(name, args, ctx);
         ExternalFunction ext = externals.get(name);
         if (ext != null) {
             // value -> Result.ok, exception -> Result.error; blocking externals release the baton (§3.1)
@@ -1709,6 +1770,10 @@ public final class Interpreter {
         for (int i = 0; i < fn.params().size(); i++) {
             frame.put(fn.params().get(i), i < args.size() ? Values.deepCopy(args.get(i)) : Values.emptyObject());
         }
+        // A worker's first script call is its thread's function: its `on stop` block belongs to it.
+        MultiRun.Slot slot = ec().slot;
+        boolean threadFunction = slot != null && !slot.entryCalled;
+        if (threadFunction) slot.entryCalled = true;
         // Debugger :where support (0.23.0): record the call while a handler is attached. The gate
         // is captured once so push/pop stay balanced even if the handler changes mid-call.
         boolean trackCall = debugHandler != null;
@@ -1725,6 +1790,9 @@ public final class Interpreter {
             result = Values.emptyObject();        // no explicit return -> {}
         } catch (Signals.Return r) {
             result = r.value;
+        } catch (ThreadStop stop) {
+            if (threadFunction) runOnStop(fn, stop, slot);   // before the finally: the frame is still there
+            throw stop;
         } finally {
             ec().depth--;
             ec().calls--;
@@ -1733,6 +1801,66 @@ public final class Interpreter {
         }
         recordStepReturn(fn.name(), result);      // after the pop: depth is the caller's
         return result;
+    }
+
+    /**
+     * STOP_THREAD ended the thread this call runs (spec v0.39.0): the function's {@code on stop}
+     * block runs here, in its scope as the stop left it, and what it returns is the entry's value.
+     * KILL_THREAD runs no block, and ends one that runs; an error ends it, reported as a worker's.
+     */
+    private void runOnStop(UserFunction fn, ThreadStop stop, MultiRun.Slot slot) {
+        if (stop.kill() || fn.onStop() == null) return;
+        try {
+            execBlock(fn.onStop().block());
+        } catch (Signals.Return r) {
+            slot.stopValue = r.value;
+        } catch (Signals.Break | Signals.Continue b) {
+            // unreachable: a break or continue without a loop in the block is refused at load
+        } catch (ThreadStop killed) {
+            slot.stopValue = null;
+        } catch (TeeError e) {
+            err.line("[THREAD ERROR] " + e.positioned());
+            slot.stopValue = null;
+        }
+    }
+
+    /**
+     * STOP_THREAD / KILL_THREAD(key, ...) — spec v0.39.0: end threads of the block the caller belongs
+     * to, a worker's or a monitor's. Every key is checked before any thread is touched.
+     */
+    private Object doStopThread(String name, List<Object> args, ParserRuleContext ctx) {
+        MultiRun block = ec().block;
+        if (block == null) throw err(name + "() can only be used in a multi worker or monitor", ctx);
+        if (args.isEmpty()) throw err(name + "() requires at least one thread key", ctx);
+        List<MultiRun.Slot> targets = new ArrayList<>();
+        for (Object a : args) {
+            String key;
+            if (a instanceof String str) key = str;
+            else if (Values.isInteger(a)) key = TeeFormat.display(a);    // as `thread 42:` makes "42"
+            else throw err(name + "() keys must be strings or integers", ctx);
+            MultiRun.Slot slot = block.slots.get(key);
+            if (slot == null) throw err(name + "() no thread '" + key + "' in this multi block", ctx);
+            targets.add(slot);
+        }
+        int kind = name.equals("KILL_THREAD") ? ThreadStop.KILL : ThreadStop.STOP;
+        for (MultiRun.Slot slot : targets) stopThread(slot, kind);
+        return Values.emptyObject();
+    }
+
+    /**
+     * One worker: one waiting for its turn ends now; a running one is asked to stop, and so are the
+     * threads of the multi blocks it runs, with the same kind of stop — it ends once they have.
+     */
+    private void stopThread(MultiRun.Slot slot, int kind) {
+        if (slot.ended) return;
+        if (slot.fiber == null) {
+            slot.block.endUnstarted.accept(slot);
+            return;
+        }
+        if (!coop.scheduler().requestStop(slot.fiber, kind)) return;   // ended, or asked already
+        for (MultiRun inner : new ArrayList<>(slot.nested)) {
+            for (MultiRun.Slot child : inner.slots.values()) stopThread(child, kind);
+        }
     }
 
     /** SLEEP(ms) — cooperative pause (design §3, seam 1). Releases the baton so other fibers advance. */

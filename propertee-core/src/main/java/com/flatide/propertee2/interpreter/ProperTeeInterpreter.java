@@ -36,6 +36,7 @@ public class ProperTeeInterpreter {
     private final int maxIterations;
     private final String iterationLimitBehavior;
     private final Coop coop = new Coop();      // per-interpreter runtime; a field so abort() has a target
+    private volatile Interpreter running;      // the run's interpreter, for stopThread()
     private DebugHandler debugHandler;
     private ModuleResolver moduleResolver;
     private long fileLinesLoadLimit = com.flatide.propertee2.value.LazyLines.DEFAULT_LOAD_LIMIT;
@@ -69,6 +70,18 @@ public class ProperTeeInterpreter {
      */
     public void abort() {
         coop.abort();
+    }
+
+    /**
+     * Stop ({@code kill} false) or kill one {@code multi} worker of the running run, as the script's
+     * {@code STOP_THREAD}/{@code KILL_THREAD} would (spec v0.39.0). {@code threadId} is the id the
+     * {@link SchedulerListener} saw. Thread-safe, callable from any thread. True when the request
+     * was taken; false when that worker has ended, is the main thread (0) or is unknown, or no run
+     * is going on — stop the whole run with {@link #abort}.
+     */
+    public boolean stopThread(int threadId, boolean kill) {
+        Interpreter interp = running;
+        return interp != null && interp.stopThread(threadId, kill);
     }
 
     /**
@@ -143,6 +156,7 @@ public class ProperTeeInterpreter {
         Interpreter interp;
         try {
             interp = new Interpreter(sink, properties, coop, platform, taskRunner, builtins.runId);
+            running = interp;
         } catch (com.flatide.propertee2.value.TeeError e) {   // a prop holding Infinity or NaN (spec v0.36.0)
             throw new com.flatide.propertee2.runtime.ProperTeeError(e.positioned());
         }
@@ -186,6 +200,13 @@ public class ProperTeeInterpreter {
                     if (tc == null) tc = new com.flatide.propertee2.scheduler.ThreadContext();
                     tc.state = com.flatide.propertee2.scheduler.ThreadState.ERROR; tc.error = err;
                     listener.onThreadError(tc);
+                }
+                // Another thread ended this one (spec v0.39.0): it ended, as STOPPED, not in an error.
+                @Override public void stopped(int id, Object value) {
+                    com.flatide.propertee2.scheduler.ThreadContext tc = ctxs.remove(id);   // free the worker context
+                    if (tc == null) tc = new com.flatide.propertee2.scheduler.ThreadContext();
+                    tc.state = com.flatide.propertee2.scheduler.ThreadState.STOPPED; tc.result = value;
+                    listener.onThreadCompleted(tc);
                 }
             });
         }

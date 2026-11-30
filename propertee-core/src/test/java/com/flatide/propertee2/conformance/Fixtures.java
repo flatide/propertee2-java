@@ -119,7 +119,11 @@ public final class Fixtures {
             "172_otherwise", "173_otherwise_threads", "174_error_otherwise",
             "175_error_return_same_line", "176_error_continue_in_function", "177_error_otherwise_set_in_call",
             // spec v0.38.0: HAS_KEY follows keys into nested data, and GET reads what may not be there
-            "178_has_key_path", "179_get", "180_error_get_arguments");
+            "178_has_key_path", "179_get", "180_error_get_arguments",
+            // spec v0.39.0: STOP_THREAD, KILL_THREAD and on stop
+            "181_stop_thread", "182_kill_thread", "183_on_stop_scope", "184_stop_nested_multi",
+            "185_stop_from_monitor", "186_error_stop_thread_arguments", "187_error_on_stop_place",
+            "188_error_on_stop_twice");
 
     /** Load a fixture's source ({@code <name>.tee}) from the test classpath. */
     public static String source(String name) {

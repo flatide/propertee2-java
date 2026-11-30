@@ -8,5 +8,6 @@ public enum ThreadState {
     WAITING,
     BLOCKED,
     COMPLETED,
-    ERROR
+    ERROR,
+    STOPPED     // ended by another thread: STOP_THREAD / KILL_THREAD (spec v0.39.0)
 }

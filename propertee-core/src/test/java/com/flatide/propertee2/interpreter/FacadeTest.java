@@ -194,7 +194,8 @@ class FacadeTest {
 
         java.util.Set<String> names = builtins.knownFunctionNames();
         // Interpreter-dispatched names (not in the catalog).
-        assertEquals(true, names.containsAll(java.util.Set.of("PRINT", "PRINTF", "SLEEP", "FAIL", "UNWRAP")));
+        assertEquals(true, names.containsAll(java.util.Set.of("PRINT", "PRINTF", "SLEEP", "FAIL", "UNWRAP",
+                "STOP_THREAD", "KILL_THREAD")));
         // Catalog: pure, host-gated, and blocking builtins are all callable names.
         assertEquals(true, names.containsAll(java.util.Set.of("SUM", "TRUNC", "FORMAT", "TEXT", "ALIGN_RIGHT", "CONTAINS", "JSON_PARSE", "ENV", "SHELL", "HTTP_GET")));
         // Host registrations on this instance.
@@ -458,6 +459,126 @@ class FacadeTest {
         assertEquals(List.of("error false " + message, "done true 4"), stdoutLines);
         assertEquals(List.of("[THREAD ERROR] " + message), stderrLines);
         assertEquals(Map.of("a", "error", "b", "completed"), ended);
+    }
+
+    // ---- stopping a thread (spec v0.39.0) -----------------------------------
+
+    /** A worker another thread ended reaches the listener as completed, in the STOPPED state, with its value. */
+    @Test void aStoppedWorkerEndsAsStoppedForTheListener() {
+        List<String> stdoutLines = new ArrayList<>();
+        ProperTeeInterpreter visitor = facade(stdoutLines, new ArrayList<>(), new BuiltinFunctions[1]);
+        Map<String, String> ended = new LinkedHashMap<>();
+        com.flatide.propertee2.scheduler.SchedulerListener listener = new com.flatide.propertee2.scheduler.SchedulerListener() {
+            @Override public void onThreadCreated(com.flatide.propertee2.scheduler.ThreadContext t) { }
+            @Override public void onThreadUpdated(com.flatide.propertee2.scheduler.ThreadContext t) { }
+            @Override public void onThreadCompleted(com.flatide.propertee2.scheduler.ThreadContext t) {
+                if (t.resultKeyName != null) ended.put(t.resultKeyName, t.state + " " + t.result);
+            }
+            @Override public void onThreadError(com.flatide.propertee2.scheduler.ThreadContext t) {
+                if (t.resultKeyName != null) ended.put(t.resultKeyName, t.state.name());
+            }
+        };
+        ProperTeeParser.RootContext tree = ScriptParser.parse(
+                "function w() do\n" +
+                "    SLEEP(5000)\n" +
+                "    on stop do\n" +
+                "        return 7\n" +
+                "    end\n" +
+                "end\n" +
+                "function boss() do\n" +
+                "    SLEEP(100)\n" +
+                "    STOP_THREAD(\"a\")\n" +
+                "    return 1\n" +
+                "end\n" +
+                "multi r do\n" +
+                "    thread a: w()\n" +
+                "    thread b: boss()\n" +
+                "end\n" +
+                "PRINT(r.a.status, r.a.value)\n", new ArrayList<>());
+        org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(30),
+                () -> new Scheduler(visitor, listener).run(visitor.createRootStepper(tree)));
+        assertEquals(List.of("stopped 7"), stdoutLines);
+        assertEquals(Map.of("a", "STOPPED 7", "b", "COMPLETED 1"), ended);
+    }
+
+    /**
+     * A host stops one worker from outside the run (TeeBox's thread table): STOP runs its `on stop`
+     * block, KILL does not, and one waiting for its turn never starts. The main thread, an ended
+     * worker and an unknown id are refused.
+     */
+    @Test void aHostStopsOrKillsOneWorker() {
+        List<String> stdoutLines = new java.util.concurrent.CopyOnWriteArrayList<>();
+        ProperTeeInterpreter visitor = facade(stdoutLines, new ArrayList<>(), new BuiltinFunctions[1]);
+        Map<String, Integer> ids = new java.util.concurrent.ConcurrentHashMap<>();
+        com.flatide.propertee2.scheduler.SchedulerListener listener = new com.flatide.propertee2.scheduler.SchedulerListener() {
+            @Override public void onThreadCreated(com.flatide.propertee2.scheduler.ThreadContext t) {
+                if (t.resultKeyName != null) ids.put(t.resultKeyName, t.id);
+            }
+            @Override public void onThreadUpdated(com.flatide.propertee2.scheduler.ThreadContext t) { }
+            @Override public void onThreadCompleted(com.flatide.propertee2.scheduler.ThreadContext t) { }
+            @Override public void onThreadError(com.flatide.propertee2.scheduler.ThreadContext t) { }
+        };
+        ProperTeeParser.RootContext tree = ScriptParser.parse(
+                "function w(name) do\n" +
+                "    SLEEP(5000)\n" +
+                "    PRINT(\"never: \" + name)\n" +
+                "    on stop do\n" +
+                "        PRINT(name, \"cleans up\")\n" +
+                "        return name + \" stopped\"\n" +
+                "    end\n" +
+                "end\n" +
+                "function quick() do\n" +
+                "    return \"quick\"\n" +
+                "end\n" +
+                "multi r limit 2 do\n" +
+                "    thread q: quick()\n" +
+                "    thread a: w(\"a\")\n" +
+                "    thread b: w(\"b\")\n" +
+                "    thread c: w(\"c\")\n" +
+                "end\n" +
+                "loop k, e in r do\n" +
+                "    PRINT(k, e.status, e.value)\n" +
+                "end\n", new ArrayList<>());
+        List<Boolean> taken = new java.util.concurrent.CopyOnWriteArrayList<>();
+        Thread host = new Thread(() -> {
+            try { Thread.sleep(300); } catch (InterruptedException ignored) { }
+            // q ended at once; a and b sleep; c waits for its turn
+            taken.add(visitor.stopThread(ids.get("q"), false));
+            taken.add(visitor.stopThread(0, false));
+            taken.add(visitor.stopThread(99, false));
+            taken.add(visitor.stopThread(ids.get("c"), false));
+            taken.add(visitor.stopThread(ids.get("a"), false));
+            taken.add(visitor.stopThread(ids.get("b"), true));
+        });
+        host.setDaemon(true);
+        host.start();
+        org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(4),
+                () -> new Scheduler(visitor, listener).run(visitor.createRootStepper(tree)));
+        assertEquals(List.of(false, false, false, true, true, true), taken);
+        assertEquals(List.of("a cleans up", "q done quick", "a stopped a stopped", "b stopped {}", "c stopped {}"),
+                stdoutLines);
+        assertFalse(visitor.stopThread(ids.get("a"), false), "the run is over");
+    }
+
+    /** A stop of the whole run ends every thread at once and runs no `on stop` block. */
+    @Test void aStopOfTheRunRunsNoOnStopBlock() {
+        List<String> stdoutLines = new ArrayList<>();
+        ProperTeeInterpreter visitor = facade(stdoutLines, new ArrayList<>(), new BuiltinFunctions[1]);
+        ProperTeeParser.RootContext tree = ScriptParser.parse(
+                "function w() do\n" +
+                "    SLEEP(60000)\n" +
+                "    on stop do\n" +
+                "        PRINT(\"never\")\n" +
+                "    end\n" +
+                "end\n" +
+                "multi r do\n" +
+                "    thread a: w()\n" +
+                "end\n", new ArrayList<>());
+        abortSoon(visitor);
+        org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(10), () ->
+                org.junit.jupiter.api.Assertions.assertThrows(com.flatide.propertee2.runtime.ProperTeeAborted.class,
+                        () -> new Scheduler(visitor).run(visitor.createRootStepper(tree))));
+        assertEquals(List.of(), stdoutLines);
     }
 
     /** A Java Error that carries no message is named by its type, so the entry always says why. */

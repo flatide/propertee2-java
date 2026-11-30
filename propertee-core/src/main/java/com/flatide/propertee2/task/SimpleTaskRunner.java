@@ -243,9 +243,19 @@ public class SimpleTaskRunner implements TaskRunner {
     public boolean killTask(String taskId) {
         TaskState state = tasks.get(taskId);
         if (state == null || state.process == null || !state.alive) return false;
-        state.process.destroyForcibly();
+        destroyTree(state.process);
         checkProcess(state);
         return true;
+    }
+
+    /**
+     * End a command with what it started: {@code sh -c "a; b"} runs {@code a} as a child of the
+     * shell, which outlived a kill of the shell alone and went on working — a stopped thread's
+     * command (spec v0.39.0) kept running.
+     */
+    private static void destroyTree(Process process) {
+        process.descendants().forEach(ProcessHandle::destroyForcibly);
+        process.destroyForcibly();
     }
 
     @Override
@@ -327,7 +337,7 @@ public class SimpleTaskRunner implements TaskRunner {
     public void shutdown() {
         for (TaskState state : tasks.values()) {
             if (state.process != null && state.alive) {
-                state.process.destroyForcibly();
+                destroyTree(state.process);
             }
             joinQuietly(state.stdoutDrainer, 200);
             joinQuietly(state.stderrDrainer, 200);

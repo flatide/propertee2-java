@@ -45,6 +45,7 @@ public final class Scheduler {
     private int aliveCount = 0;
     private volatile boolean shutdown = false;
     private volatile boolean aborted = false;
+    private volatile boolean stopsRequested = false;   // a thread was ever asked to stop (spec v0.39.0)
     private int sliceCount = 0;              // mutated only by the baton holder; handoffs fence it
 
     public Fiber self() { return SELF.isBound() ? SELF.get() : null; }
@@ -84,6 +85,10 @@ public final class Scheduler {
      */
     public void checkpoint() {
         if (aborted) throw new AbortError();
+        if (stopsRequested) {
+            Fiber me = self();
+            if (me != null) pollStop(me);
+        }
         if (++sliceCount >= SLICE) {
             sliceCount = 0;
             Thread.yield();                     // off-lock by construction; baton retained
@@ -92,6 +97,74 @@ public final class Scheduler {
 
     private void pollAbort() {
         if (aborted) throw new AbortError();
+    }
+
+    // ---- stopping one thread (spec v0.39.0) --------------------------------
+
+    /**
+     * Ask fiber {@code f} to stop ({@link ThreadStop#STOP}) or to be killed ({@link ThreadStop#KILL}):
+     * it throws {@link ThreadStop} at its next stop point — the stop points of {@link #abort}. A
+     * sleeping fiber is woken at once, and the interrupter of a wait it is in off the baton (a SHELL
+     * command) runs on a thread of its own, since ending a command can take seconds. Called on the
+     * baton. False when the fiber has ended or a stop as strong was already asked for.
+     */
+    public boolean requestStop(Fiber f, int kind) {
+        Runnable interrupt;
+        lock.lock();
+        try {
+            if (f.state == FiberState.DONE || kind <= f.stopRequest) return false;
+            f.stopRequest = kind;
+            stopsRequested = true;
+            if (f.state == FiberState.SLEEPING) {
+                sleepers.remove(f);
+                f.state = FiberState.READY;
+                if (current == null) scheduleNext();
+                timerCond.signalAll();
+            }
+            interrupt = f.interrupter;
+        } finally {
+            lock.unlock();
+        }
+        if (interrupt != null) Thread.ofVirtual().name("coop-stop-" + f.id).start(interrupt);
+        return true;
+    }
+
+    /**
+     * Run {@code work} on the baton from outside the run — a host's request (spec v0.39.0: a host
+     * stopping one thread). A short-lived fiber of its own takes its turn and runs it, so the
+     * interpreter state it touches stays single-baton; when every fiber is waiting, it runs at
+     * once. Thread-safe. False when the run is over.
+     */
+    public boolean runOnBaton(String name, Runnable work) {
+        lock.lock();
+        try {
+            if (shutdown || aliveCount == 0) return false;
+            spawn(name, work);
+            if (current == null) scheduleNext();
+            return true;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * Arm {@code interrupt} for the calling fiber's off-baton wait, until the returned disarm runs: a
+     * stop asked for meanwhile runs it. A stop asked for before the arming runs it now, here.
+     */
+    public Runnable onStop(Runnable interrupt) {
+        Fiber me = self();
+        if (me == null) return () -> { };
+        me.interrupter = interrupt;
+        if (me.pendingStop() != 0) interrupt.run();
+        return () -> me.interrupter = null;
+    }
+
+    private static void pollStop(Fiber me) {
+        int kind = me.stopRequest;
+        if (kind > me.stopHandled) {
+            me.stopHandled = kind;
+            throw new ThreadStop(kind);
+        }
     }
 
     // ---- driver ----------------------------------------------------------
@@ -160,6 +233,7 @@ public final class Scheduler {
             lock.unlock();
         }
         parkUntilRunning(me);
+        pollStop(me);                         // a stop asked for while it waited: before the next statement
     }
 
     private boolean anotherReady(Fiber me) {
@@ -177,6 +251,7 @@ public final class Scheduler {
             // An abort that landed after this fiber's last checkpoint has already drained the
             // sleepers: registering now would sleep the full time with nobody left to wake it.
             pollAbort();
+            pollStop(me);
             me.state = FiberState.SLEEPING;
             me.wakeNanos = wakeAt(System.nanoTime(), ms);
             sleepers.add(me);
@@ -187,6 +262,7 @@ public final class Scheduler {
         }
         parkUntilRunning(me);                       // stack preserved across the sleep — no replay
         pollAbort();                                // covers both force-woken and naturally-expired sleeps
+        pollStop(me);
     }
 
     /**
@@ -207,6 +283,7 @@ public final class Scheduler {
     public <T> T blocking(Supplier<T> work) {
         Fiber me = SELF.get();
         pollAbort();                                // an aborted run starts no new host call
+        pollStop(me);                               // nor does a stopped thread
         lock.lock();
         try {
             me.state = FiberState.BLOCKED;
@@ -234,6 +311,7 @@ public final class Scheduler {
         }
         parkUntilRunning(me);
         pollAbort();                          // children died of the abort — the parent must not resume normally
+        pollStop(me);                         // its children ended on its stop; now it ends
     }
 
     /** Wake a WAITING parent (called on-baton by the last finishing child, PD). */
@@ -266,6 +344,7 @@ public final class Scheduler {
         }
         parkUntilRunning(me);
         pollAbort();                          // abort applies as soon as the blocking host call returns
+        pollStop(me);                         // and so does a thread's stop; what the call returned is dropped
     }
 
     private void complete(Fiber me) {

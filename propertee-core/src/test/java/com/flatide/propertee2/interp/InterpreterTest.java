@@ -223,9 +223,9 @@ class InterpreterTest {
         assertEquals(Long.class, list.get(1).getClass());
     }
 
-    /** Spec v0.13.0: interpreter-dispatched names are a host-API error at registration time. */
+    /** Spec v0.13.0: interpreter-dispatched names are a host-API error at registration time (STOP_THREAD/KILL_THREAD since v0.39.0). */
     @Test void interpreterDispatchedNamesCannotBeRegistered() {
-        for (String name : new String[] { "PRINT", "PRINTF", "SLEEP", "FAIL", "UNWRAP" }) {
+        for (String name : new String[] { "PRINT", "PRINTF", "SLEEP", "FAIL", "UNWRAP", "STOP_THREAD", "KILL_THREAD" }) {
             IllegalArgumentException e = org.junit.jupiter.api.Assertions.assertThrows(
                     IllegalArgumentException.class,
                     () -> new Engine().registerExternal(name, args -> 1));

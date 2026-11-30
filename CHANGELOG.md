@@ -1,5 +1,48 @@
 # Changelog
 
+## 0.51.0
+
+**Spec v0.39.0 — stopping a thread: `STOP_THREAD`, `KILL_THREAD` and `on stop`.** Two new
+built-ins and a block at the end of a function; no grammar change. A thread could not end another:
+when one job of a `multi` block failed, the jobs that depended on it still started, and one that
+was running could only be waited for.
+
+- **`STOP_THREAD(key, ...)`**, in a `multi` worker or a monitor, ends threads of the block. One
+  waiting for its turn under `limit` never starts and takes no slot; a running one ends at its next
+  stop point — the end of a statement or of a loop iteration, a `SLEEP` at once, a `SHELL` command
+  killed; a host function or HTTP call finishes first — after its function's `on stop` block.
+- **`KILL_THREAD(key, ...)`** ends them the same way without the block, and ends a block that runs.
+- **`on stop do ... end`**, the last statement of a function body, runs in the function's scope as
+  the stop left it when `STOP_THREAD` ends the thread the function runs. `return value` gives the
+  entry its value: `{status: "stopped", ok: false, value}`. A function called the ordinary way never
+  runs it. An error in it is reported as `[THREAD ERROR]`; the entry stays stopped.
+- A thread waiting at a `multi` block of its own passes the stop to that block's workers and ends
+  once they have; the block's watchdog still runs its final iteration.
+- Errors: `STOP_THREAD() can only be used in a multi worker or monitor`,
+  `STOP_THREAD() no thread 'x' in this multi block`, `STOP_THREAD() keys must be strings or
+  integers`, `STOP_THREAD() requires at least one thread key`; at load, `'on stop' must come at
+  the end of a function`, `A function can have only one 'on stop'`.
+- **Changed:** `on` followed by a word other than `error` or `stop` is refused with
+  `Expected 'error' or 'stop' after 'on'` (was `Expected 'error' after 'on'`). `STOP_THREAD` and
+  `KILL_THREAD` join the interpreter-dispatched names, so registering an external under either is a
+  host-API error.
+- **Host API:** `ThreadState.STOPPED`, reported through `SchedulerListener.onThreadCompleted`
+  with the entry's value as `result`; `Interpreter.ThreadObserver.stopped(id, value)` (defaults to
+  `error` for an observer that does not know it); `Result.stopped(value)`;
+  `Builtins.Interrupts`, through which the interpreter ends a stopped thread's SHELL command;
+  `ProperTeeInterpreter.stopThread(threadId, kill)` (and `Interpreter.stopThread`), with which a
+  host stops or kills one worker from outside the run — thread-safe, carried out on the baton by a
+  short-lived fiber (`Scheduler.runOnBaton`); false for an ended worker, the main thread or an
+  unknown id.
+- **CLI:** `SimpleTaskRunner.killTask` (and `shutdown`) now kill the command's process tree, not
+  only `/bin/sh`: `sh -c "a; b"` runs `a` as the shell's child, which outlived the kill.
+- A stop of the whole run is unchanged: it ends every thread at once and runs no `on stop` block.
+
+Fixtures 181–188 (183 in all): `181_stop_thread`, `182_kill_thread`, `183_on_stop_scope`,
+`184_stop_nested_multi`, `185_stop_from_monitor`, `186_error_stop_thread_arguments`,
+`187_error_on_stop_place`, `188_error_on_stop_twice`; `170_error_on_error_name` has the new
+message. New `StopThreadTest` (4), `FacadeTest` (+3).
+
 ## 0.50.0
 
 **Spec v0.38.0 — data that may not be there: `HAS_KEY` follows keys, and `GET`.** One new built-in

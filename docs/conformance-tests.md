@@ -1,6 +1,6 @@
 # Conformance 테스트 목록 — v1 의미 동치 기준
 
-출처는 `propertee-java`(v1.0.0)의 84개 fixture이며 이후 스펙 배치마다 fixture를 추가했다. 현재 authoritative 목록은 `conformance/Fixtures.java`의 **175쌍**이다. v0.7.0 이후로는 "v1 의미 동치"가 아니라 "**현행 스펙 동치**"가 기준이다(의도적 divergence). 과거 배치별 상세는 아래 절을 따른다.
+출처는 `propertee-java`(v1.0.0)의 84개 fixture이며 이후 스펙 배치마다 fixture를 추가했다. 현재 authoritative 목록은 `conformance/Fixtures.java`의 **183쌍**이다. v0.7.0 이후로는 "v1 의미 동치"가 아니라 "**현행 스펙 동치**"가 기준이다(의도적 divergence). 과거 배치별 상세는 아래 절을 따른다.
 
 ## 동치 정책
 
@@ -259,7 +259,7 @@ Java 쪽 문구와 위치는 `value/JsonParserTest`가 검사하고, 무작위�
 | `165_on_error_normal_end` | 정상 종료와 top level의 `otherwise return`은 핸들러를 실행하지 않음 |
 | `166_on_error_threads` | 워커의 에러는 항목으로 남고 핸들러를 실행하지 않음, `multi` 설정 단계의 에러는 실행함 |
 | `167_on_error_otherwise_block` | `otherwise` 블록 안의 에러가 핸들러를 실행함, 핸들러 안의 `otherwise`(best-effort 한 단계) |
-| `168_error_on_error_place` · `169_error_on_error_twice` · `170_error_on_error_name` | 로드 시점 거부: import 바로 뒤가 아닌 핸들러, 두 번째 핸들러, `error` 없는 `on` — 첫 문장 전에 |
+| `168_error_on_error_place` · `169_error_on_error_twice` · `170_error_on_error_name` | 로드 시점 거부: import 바로 뒤가 아닌 핸들러, 두 번째 핸들러, `error` 없는 `on` — 첫 문장 전에 (170의 메시지는 spec v0.39.0부터 `Expected 'error' or 'stop' after 'on'`) |
 | `171_error_monitor_interval` | 범위 밖 monitor 간격은 설정 단계와 워커 전에 실행을 멈추고, 핸들러가 실행됨 |
 | `172_otherwise` | 값·`continue`·`break`·`return`(값 있음/없음)·블록(이름 있음/없음) — 할당·`return`·식 문장 뒤에서; 정상적인 `false`·`0`·`""`·`[]`·`null`은 실패가 아님; fallback은 실패할 때만 계산; fallback Result는 한 겹만 벗김(`ERR("a") otherwise OK(OK(1))`), 이어 쓰기; 블록이 변수를 설정; 식 문장 뒤 블록은 그냥 끝남; 요소 대상의 자리는 fallback 뒤에 계산 |
 | `173_otherwise_threads` | 워커 항목에 `otherwise`; monitor에서 `"running"` 항목은 fallback, 끝난 항목은 thread information; monitor 본문의 `return`은 iteration만 끝냄; 설정 단계에서 바깥 루프의 `continue`는 모은 스레드를 시작하지 않고, 안쪽 루프의 `continue`는 설정 단계를 계속함 |
@@ -279,6 +279,20 @@ Java 쪽 문구와 위치는 `value/JsonParserTest`가 검사하고, 무작위�
 | `180_error_get_arguments` | 인자 에러는 데이터와 무관하게 런타임 에러 — 파싱하지 않은 JSON 텍스트·숫자·`null`이 `obj`, 불리언·소수·`null`·배열이 키(앞 키가 없어도), 키 없음 — thread 결과로 한꺼번에 |
 
 기존 fixture는 바뀌지 않았다(`48_has_key`는 키 하나짜리 호출만 쓴다).
+
+## spec v0.39.0 스레드 멈추기: `STOP_THREAD`, `KILL_THREAD`, `on stop` (181-188)
+
+| fixture | 검증 내용 |
+|---|---|
+| `181_stop_thread` | 실행 중인 스레드는 다음 멈춤 지점(`SLEEP`은 즉시)에서 `on stop` 블록을 거쳐 끝나고, 블록이 돌려준 값이 항목의 값(`status` `"stopped"`, `ok` false); `otherwise`는 멈춘 항목에 fallback; `limit` 아래 차례를 기다리던 스레드는 시작하지 않고 자리를 차지하지 않음(다음 대기 스레드가 들어옴); 정수 키는 그 숫자 이름의 스레드 |
+| `182_kill_thread` | `KILL_THREAD`는 블록 없이 끝내고, 실행 중인 블록도 끝냄(값 `{}`); 두 번째 `STOP_THREAD`는 아무것도 바꾸지 않음; 이미 끝난 스레드는 그대로 |
+| `183_on_stop_scope` | 블록은 멈춘 순간의 함수 scope에서 실행(그 함수가 부른 호출의 지역 변수는 없음); 평소처럼 부른 함수는 블록을 실행하지 않고, 흐름이 블록에 닿아도 아무 일도 없음; 블록 안의 에러는 `[THREAD ERROR]`로 보고되고 항목은 `"stopped"`, 값 `{}` |
+| `184_stop_nested_multi` | 자기 `multi` 블록에서 기다리는 스레드는 멈춤을 그 블록의 워커에 넘기고 그들이 끝난 뒤 끝남; 안쪽 watchdog은 마지막 iteration을 실행하고, 결과 변수는 설정되지 않음; 자기 자신을 멈춘 워커는 호출 직후에 끝남 |
+| `185_stop_from_monitor` | monitor가 자기 블록의 워커를 멈춤; capture는 멈춘 항목을 `"stopped"`로, thread information의 `state`도 `"stopped"`로 보여 줌 |
+| `186_error_stop_thread_arguments` | 블록에 없는 키, 정수가 아닌 숫자·객체 키, 키 없음은 워커의 런타임 에러; 모든 키를 먼저 확인하므로 잘못된 키가 하나라도 있으면 아무 스레드도 멈추지 않음; 메인 스레드의 `multi` 설정 단계에서는 런타임 에러 |
+| `187_error_on_stop_place` · `188_error_on_stop_twice` | 로드 시점 거부: 함수 본문 끝이 아닌 `on stop`, 함수에 두 번째 `on stop` |
+
+바뀐 기존 fixture는 `170_error_on_error_name` 하나다: `on` 뒤에 `error`도 `stop`도 아닌 단어가 오면 `Expected 'error' or 'stop' after 'on'`(이전 `Expected 'error' after 'on'`). SHELL 명령의 kill(명령이 띄운 자식 프로세스 포함), 호스트 함수가 돌아온 뒤의 멈춤, import한 함수의 `on stop`, 추가 로드 검사는 `interp/StopThreadTest`, 호스트 리스너의 `STOPPED` 상태와 실행 전체 중단은 `interpreter/FacadeTest`가 본다.
 
 ## 카테고리별 목록 (v1 유래 84 fixtures)
 

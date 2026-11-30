@@ -4,7 +4,7 @@ import java.util.Map;
 
 /**
  * The v1 Result shape — {@code {status, ok, value}} — surfaced to scripts as a plain
- * ProperTee object (a {@link LinkedHashMap}). status ∈ {"running","done","error"}.
+ * ProperTee object (a {@link LinkedHashMap}). status ∈ {"running","done","error","stopped"}.
  * Used for thread/multi results and external-function returns (value-model §7).
  *
  * <p>This is a value contract: key order is status, ok, value; absence is {@code {}}
@@ -23,6 +23,11 @@ public final class Result {
 
     public static Map<String, Object> error(String message) {
         return of("error", false, message == null ? "" : message);
+    }
+
+    /** A worker another thread ended (spec v0.39.0): what its {@code on stop} block returned, or {@code {}}. */
+    public static Map<String, Object> stopped(Object value) {
+        return of("stopped", false, value == null ? Values.emptyObject() : value);
     }
 
     /** {@code ERR(value)} (spec v0.10.0) — an error Result whose value may be any type (structured errors). */
