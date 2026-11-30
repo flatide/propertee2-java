@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Tests:** fixture `190_stop_thread_reason` also pins that a `KILL_THREAD` ending a running
+  `onstop` block, with a reason of its own, and an error in the block both leave the entry the
+  message of the `STOP_THREAD` the block ran for — what 0.52.0 already does, and what the spec
+  now says (its `onstop` section had kept `{}` from v0.39.0).
+
 ## 0.52.0
 
 **Spec v0.40.0 — `onerror` and `onstop`: one word each, naming what happened.** Breaking at the

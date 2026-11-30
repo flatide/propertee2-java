@@ -285,8 +285,8 @@ Java 쪽 문구와 위치는 `value/JsonParserTest`가 검사하고, 무작위�
 | fixture | 검증 내용 |
 |---|---|
 | `181_stop_thread` | 실행 중인 스레드는 다음 멈춤 지점(`SLEEP`은 즉시)에서 `on stop` 블록을 거쳐 끝나고, 블록이 돌려준 값이 항목의 값(`status` `"stopped"`, `ok` false); `otherwise`는 멈춘 항목에 fallback; `limit` 아래 차례를 기다리던 스레드는 시작하지 않고 자리를 차지하지 않음(다음 대기 스레드가 들어옴); 정수 키는 그 숫자 이름의 스레드 |
-| `182_kill_thread` | `KILL_THREAD`는 블록 없이 끝내고, 실행 중인 블록도 끝냄(값 `{}`); 두 번째 `STOP_THREAD`는 아무것도 바꾸지 않음; 이미 끝난 스레드는 그대로 |
-| `183_on_stop_scope` | 블록은 멈춘 순간의 함수 scope에서 실행(그 함수가 부른 호출의 지역 변수는 없음); 평소처럼 부른 함수는 블록을 실행하지 않고, 흐름이 블록에 닿아도 아무 일도 없음; 블록 안의 에러는 `[THREAD ERROR]`로 보고되고 항목은 `"stopped"`, 값 `{}` |
+| `182_kill_thread` | `KILL_THREAD`는 블록 없이 끝내고, 실행 중인 블록도 끝냄(값은 멈춤의 메시지; spec v0.39.0에서는 `{}`); 두 번째 `STOP_THREAD`는 아무것도 바꾸지 않음; 이미 끝난 스레드는 그대로 |
+| `183_on_stop_scope` | 블록은 멈춘 순간의 함수 scope에서 실행(그 함수가 부른 호출의 지역 변수는 없음); 평소처럼 부른 함수는 블록을 실행하지 않고, 흐름이 블록에 닿아도 아무 일도 없음; 블록 안의 에러는 `[THREAD ERROR]`로 보고되고 항목은 `"stopped"`, 값은 멈춤의 메시지(spec v0.39.0에서는 `{}`) |
 | `184_stop_nested_multi` | 자기 `multi` 블록에서 기다리는 스레드는 멈춤을 그 블록의 워커에 넘기고 그들이 끝난 뒤 끝남; 안쪽 watchdog은 마지막 iteration을 실행하고, 결과 변수는 설정되지 않음; 자기 자신을 멈춘 워커는 호출 직후에 끝남 |
 | `185_stop_from_monitor` | monitor가 자기 블록의 워커를 멈춤; capture는 멈춘 항목을 `"stopped"`로, thread information의 `state`도 `"stopped"`로 보여 줌 |
 | `186_error_stop_thread_arguments` | 블록에 없는 키, 정수가 아닌 숫자·객체 키, 키 없음은 워커의 런타임 에러; 모든 키를 먼저 확인하므로 잘못된 키가 하나라도 있으면 아무 스레드도 멈추지 않음; 메인 스레드의 `multi` 설정 단계에서는 런타임 에러 |
@@ -298,7 +298,7 @@ Java 쪽 문구와 위치는 `value/JsonParserTest`가 검사하고, 무작위�
 
 | fixture | 검증 내용 |
 |---|---|
-| `190_stop_thread_reason` | 키 배열 하나로 여러 스레드를 멈춤(실행 중·중첩 블록에서 기다리는 중·`limit` 아래 기다리는 중); 이유가 `onstop` 이름의 `message`이고, 블록이 값을 돌려주지 않은 항목(블록 없는 함수, 시작 전에 멈춘 스레드, kill된 스레드)의 값이며, 중첩 블록의 워커에도 그대로 전해짐; 문자열이 아닌 이유(`404`)는 `PRINT`가 쓰는 대로; `otherwise`의 `err.message`가 그 이유 |
+| `190_stop_thread_reason` | 키 배열 하나로 여러 스레드를 멈춤(실행 중·중첩 블록에서 기다리는 중·`limit` 아래 기다리는 중); 이유가 `onstop` 이름의 `message`이고, 블록이 값을 돌려주지 않은 항목(블록 없는 함수, 시작 전에 멈춘 스레드, kill된 스레드)의 값이며, 중첩 블록의 워커에도 그대로 전해짐; 문자열이 아닌 이유(`404`)는 `PRINT`가 쓰는 대로; `otherwise`의 `err.message`가 그 이유; 실행 중인 `onstop` 블록을 다른 이유의 `KILL_THREAD`가 끝내도, 블록 안의 에러로 끝나도 항목 값은 블록이 실행되던 `STOP_THREAD`의 메시지 |
 | `189_handler_names` | `onerror 이름`이 에러(`message`·`line`)를 받고 핸들러가 부른 함수에 넘길 수 있음; 런타임은 `_ERROR`를 설정하지 않음(스크립트의 변수 그대로); `on`·`error`·`stop`·`config.on`은 평범한 이름; `onstop 이름`의 `message`는 `Stopped by the monitor`; 이름 없는 `onstop`도 실행됨 |
 
 `170_error_on_error_name`(`on` 뒤의 다른 단어)은 삭제했다: 이제 파서의 문법 에러이고, `OnErrorTest.theTwoWordFormsAreSyntaxErrors`가 `on error do`·`on stop do`·`on test do`를 본다. 다른 fixture는 표기만 바뀌었다 — `on error do` → `onerror e do`(`_ERROR` → `e`), `on stop do` → `onstop do` — 그리고 기대 출력이 바뀐 것은 메시지(168·169·187·188: `'onerror'`·`'onstop'`)와 이름으로 받은 멈춘 이유(181·184)다. 여러 키를 따로 넘기던 호출(181·182·183·186)은 키 배열이 되었고, 멈춘 항목의 값이 `{}` 대신 멈춤의 메시지가 되어 181·182·183·185의 기대 출력이 바뀌었으며, 186은 빈 배열·배열 안의 잘못된 키·세 번째 인자 에러를 더 본다.
