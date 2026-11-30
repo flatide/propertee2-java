@@ -17,6 +17,6 @@ public final class ThreadStop extends Error {
         this.kind = kind;
     }
 
-    /** True for {@code KILL_THREAD}: the thread ends without its {@code on stop} block. */
+    /** True for {@code KILL_THREAD}: the thread ends without its {@code onstop} block. */
     public boolean kill() { return kind == KILL; }
 }

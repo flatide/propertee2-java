@@ -21,8 +21,9 @@ final class MultiRun {
         final MultiRun block;
         Fiber fiber;                 // set when the worker is admitted; null while it waits for its turn
         volatile boolean ended;      // its entry is final: done, error or stopped (read by a host's request)
-        boolean entryCalled;         // its function's call has begun — the call its `on stop` belongs to
-        Object stopValue;            // what its `on stop` block returned
+        boolean entryCalled;         // its function's call has begun — the call its `onstop` belongs to
+        Object stopValue;            // what its `onstop` block returned
+        String stopMessage;          // who asked for its stop, as the `onstop` block's name tells it
         final List<MultiRun> nested = new ArrayList<>();   // the multi blocks it is running
 
         Slot(String key, int tid, MultiRun block) {

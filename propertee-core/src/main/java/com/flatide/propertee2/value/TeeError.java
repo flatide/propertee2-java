@@ -34,12 +34,12 @@ public final class TeeError extends RuntimeException {
     public int line() { return line; }
     /** The column as ANTLR counts it, from 0; {@link #column()} is the one to show. */
     public int col() { return col; }
-    /** The column counted from 1, as the error report and {@code _ERROR.column} give it (spec v0.37.0). */
+    /** The column counted from 1, as the error report and the error an {@code onerror} block names gives it (spec v0.37.0). */
     public int column() { return col < 0 ? col : col + 1; }
     public boolean hasPosition() { return line >= 0; }
 
     /**
-     * How the script's {@code on error} handler ended (spec v0.37.0), or {@code null} when no handler
+     * How the script's {@code onerror} handler ended (spec v0.37.0), or {@code null} when no handler
      * ran. When it is set, the runtime has already reported this error, before the handler started —
      * a host that prints the error itself skips it.
      */

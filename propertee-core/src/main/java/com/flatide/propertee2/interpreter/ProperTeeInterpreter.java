@@ -241,7 +241,7 @@ public class ProperTeeInterpreter {
             // v1 host contract: the position lives in the exception MESSAGE (v1's createError baked
             // "Runtime Error at line L:C: <msg>" in; hosts store e.getMessage() as errorMessage).
             // TeeError keeps it separate, so convert at the façade boundary (fidelity gap until 0.9.1).
-            // A run whose `on error` handler ran carries how it ended (spec v0.37.0); the
+            // A run whose `onerror` handler ran carries how it ended (spec v0.37.0); the
             // error was reported on the stderr channel before the handler started.
             com.flatide.propertee2.value.HandlerOutcome handler = e.handler();
             com.flatide.propertee2.runtime.ProperTeeError hostError = handler == null

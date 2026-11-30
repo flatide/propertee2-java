@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Spec v0.39.0 — {@code STOP_THREAD}, {@code KILL_THREAD} and {@code on stop}: the corners the
+ * Spec v0.39.0 — {@code STOP_THREAD}, {@code KILL_THREAD} and {@code onstop}: the corners the
  * conformance fixtures (181–188) cannot observe — real processes, host calls, modules, and the
  * load-time checks beyond the two fixtures.
  */
@@ -27,7 +27,7 @@ class StopThreadTest {
 
     /**
      * A stopped thread's SHELL command is killed with what it started, and the thread goes on to
-     * its {@code on stop} block at once. {@code sh -c "sleep 30 & ...; wait"} runs the sleep as the
+     * its {@code onstop} block at once. {@code sh -c "sleep 30 & ...; wait"} runs the sleep as the
      * shell's child: killing the shell alone left it running.
      */
     @DisabledOnOs(OS.WINDOWS)
@@ -39,7 +39,7 @@ class StopThreadTest {
                     function job() do
                         r = SHELL("sleep 30 & echo $! > '%s'; wait")
                         PRINT("never")
-                        on stop do
+                        onstop do
                             PRINT("job stopped")
                         end
                     end
@@ -79,7 +79,7 @@ class StopThreadTest {
                         function job() do
                             v = SLOW()
                             PRINT("never")
-                            on stop do
+                            onstop do
                                 PRINT("stopped after", MILTIME() - ::t0 >= 500)
                             end
                         end
@@ -94,16 +94,16 @@ class StopThreadTest {
                         end
                         PRINT(r.job.status, r.job.value)
                         """));
-        assertEquals("stopped after true\nstopped {}\n", out);
+        assertEquals("stopped after true\nstopped Stopped by thread 'boss'\n", out);
     }
 
-    /** An imported function as a thread's function has its `on stop` block too. */
+    /** An imported function as a thread's function has its `onstop` block too. */
     @Test void anImportedFunctionsOnStopRuns() {
         ModuleResolver modules = request -> "jobs".equals(request.displayName())
                 ? new ModuleSource(request.moduleId(), request.version(), "module:jobs", """
                         function wait(name) do
                             SLEEP(5000)
-                            on stop do
+                            onstop do
                                 return name + " stopped"
                             end
                         end
@@ -124,29 +124,28 @@ class StopThreadTest {
         assertEquals("stopped a stopped\n", out);
     }
 
-    /** `on stop` stands only at the end of a function body; `on` takes `error` or `stop`. */
+    /** `onstop` stands only at the end of a function body, and `onerror` only right after the imports. */
     @Test void onStopIsRefusedAnywhereButTheEndOfAFunction() {
         Map<String, String> refused = Map.of(
-                "on stop do\nend\nPRINT(1)\n", "'on stop' must come at the end of a function",
-                "function f() do\n    if true then\n        on stop do\n        end\n    end\nend\n",
-                "'on stop' must come at the end of a function",
-                "function f() do\n    multi r do\n    monitor 10\n        on stop do\n        end\n    end\nend\n",
-                "'on stop' must come at the end of a function",
-                "function f() do\n    PRINT(1)\n    on finish do\n    end\nend\n", "Expected 'error' or 'stop' after 'on'",
-                "function f() do\n    on error do\n    end\nend\n", "'on error' must come right after the imports");
+                "onstop do\nend\nPRINT(1)\n", "'onstop' must come at the end of a function",
+                "function f() do\n    if true then\n        onstop do\n        end\n    end\nend\n",
+                "'onstop' must come at the end of a function",
+                "function f() do\n    multi r do\n    monitor 10\n        onstop do\n        end\n    end\nend\n",
+                "'onstop' must come at the end of a function",
+                "function f() do\n    onerror e do\n    end\nend\n", "'onerror' must come right after the imports");
         refused.forEach((source, message) -> {
             String out = new Engine().run(source);
             assertTrue(out.contains(message), () -> "expected '" + message + "' for:\n" + source + "got: " + out);
             assertFalse(out.contains("\n1\n") || out.startsWith("1\n"), "a refused script runs nothing");
         });
-        // the end of a function body, `on error` at the top beside it
+        // the end of a function body, `onerror` at the top beside it
         assertEquals("ran\n", new Engine().run("""
-                on error do
+                onerror e do
                     PRINT("handler")
                 end
                 function f() do
                     PRINT("ran")
-                    on stop do
+                    onstop do
                     end
                 end
                 f()

@@ -104,7 +104,7 @@ final class Repl {
         Engine.Session session = new Engine().setTaskRunner(taskRunner).setArgs(args)
                 .setSourceId(sourceId)
                 .setModuleResolver(new FileModuleResolver(moduleRoot))
-                // a failure is reported where script mode reports it, before an `on error` handler runs
+                // a failure is reported where script mode reports it, before an `onerror` handler runs
                 .setFailureReporter(e -> out.println("Runtime error: " + e.positioned()))
                 .session(props, out::println, err::println);
         session.setDebugHandler(frame ->
@@ -323,7 +323,7 @@ final class Repl {
             }
         } catch (TeeError e) {
             // same contract as script mode: a script runtime error is normal output — reported
-            // already when the snippet's `on error` handler ran (spec v0.37.0)
+            // already when the snippet's `onerror` handler ran (spec v0.37.0)
             if (e.handler() == null) out.println("Runtime error: " + e.positioned());
         } catch (DebugQuit e) {
             out.println("debug: run aborted; session state kept");

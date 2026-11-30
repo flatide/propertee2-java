@@ -25,7 +25,7 @@ public final class Result {
         return of("error", false, message == null ? "" : message);
     }
 
-    /** A worker another thread ended (spec v0.39.0): what its {@code on stop} block returned, or {@code {}}. */
+    /** A worker another thread ended (spec v0.39.0): what its {@code onstop} block returned, else the stop's message (v0.40.0). */
     public static Map<String, Object> stopped(Object value) {
         return of("stopped", false, value == null ? Values.emptyObject() : value);
     }

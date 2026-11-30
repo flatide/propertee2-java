@@ -1,6 +1,6 @@
 # Conformance 테스트 목록 — v1 의미 동치 기준
 
-출처는 `propertee-java`(v1.0.0)의 84개 fixture이며 이후 스펙 배치마다 fixture를 추가했다. 현재 authoritative 목록은 `conformance/Fixtures.java`의 **183쌍**이다. v0.7.0 이후로는 "v1 의미 동치"가 아니라 "**현행 스펙 동치**"가 기준이다(의도적 divergence). 과거 배치별 상세는 아래 절을 따른다.
+출처는 `propertee-java`(v1.0.0)의 84개 fixture이며 이후 스펙 배치마다 fixture를 추가했다. 현재 authoritative 목록은 `conformance/Fixtures.java`의 **184쌍**이다(spec v0.40.0에서 170을 빼고 189·190을 더했다). v0.7.0 이후로는 "v1 의미 동치"가 아니라 "**현행 스펙 동치**"가 기준이다(의도적 divergence). 과거 배치별 상세는 아래 절을 따른다.
 
 ## 동치 정책
 
@@ -254,8 +254,8 @@ Java 쪽 문구와 위치는 `value/JsonParserTest`가 검사하고, 무작위�
 
 | fixture | 검증 내용 |
 |---|---|
-| `163_on_error` | 에러가 먼저 보고된 뒤 핸들러가 top-level 코드로 실행됨 — `_ERROR`의 `message`·`line`·`column`(1부터)·`source`, 에러 순간의 전역, 실패한 줄 아래에 정의된 함수 호출(같은 이름은 뒤쪽 정의), 내장 함수 에러의 호출 위치 |
-| `164_on_error_handler_error` | 핸들러 안의 에러는 `[HANDLER ERROR]`로 보고되고 핸들러를 끝냄, 실행은 첫 에러로 실패, `UNWRAP`의 `message` 인자가 `_ERROR.message`에 남음 |
+| `163_on_error` | 에러가 먼저 보고된 뒤 핸들러가 top-level 코드로 실행됨 — 핸들러 이름(spec v0.39.0까지는 `_ERROR`)의 `message`·`line`·`column`(1부터)·`source`, 에러 순간의 전역, 실패한 줄 아래에 정의된 함수 호출(같은 이름은 뒤쪽 정의), 내장 함수 에러의 호출 위치 |
+| `164_on_error_handler_error` | 핸들러 안의 에러는 `[HANDLER ERROR]`로 보고되고 핸들러를 끝냄, 실행은 첫 에러로 실패, `UNWRAP`의 `message` 인자가 핸들러가 받는 `message`에 남음 |
 | `165_on_error_normal_end` | 정상 종료와 top level의 `otherwise return`은 핸들러를 실행하지 않음 |
 | `166_on_error_threads` | 워커의 에러는 항목으로 남고 핸들러를 실행하지 않음, `multi` 설정 단계의 에러는 실행함 |
 | `167_on_error_otherwise_block` | `otherwise` 블록 안의 에러가 핸들러를 실행함, 핸들러 안의 `otherwise`(best-effort 한 단계) |
@@ -292,7 +292,16 @@ Java 쪽 문구와 위치는 `value/JsonParserTest`가 검사하고, 무작위�
 | `186_error_stop_thread_arguments` | 블록에 없는 키, 정수가 아닌 숫자·객체 키, 키 없음은 워커의 런타임 에러; 모든 키를 먼저 확인하므로 잘못된 키가 하나라도 있으면 아무 스레드도 멈추지 않음; 메인 스레드의 `multi` 설정 단계에서는 런타임 에러 |
 | `187_error_on_stop_place` · `188_error_on_stop_twice` | 로드 시점 거부: 함수 본문 끝이 아닌 `on stop`, 함수에 두 번째 `on stop` |
 
-바뀐 기존 fixture는 `170_error_on_error_name` 하나다: `on` 뒤에 `error`도 `stop`도 아닌 단어가 오면 `Expected 'error' or 'stop' after 'on'`(이전 `Expected 'error' after 'on'`). SHELL 명령의 kill(명령이 띄운 자식 프로세스 포함), 호스트 함수가 돌아온 뒤의 멈춤, import한 함수의 `on stop`, 추가 로드 검사는 `interp/StopThreadTest`, 호스트 리스너의 `STOPPED` 상태와 실행 전체 중단은 `interpreter/FacadeTest`가 본다.
+(spec v0.40.0에서 `on stop`은 `onstop`이 되었고 181·184는 그 이름으로 누가 멈췄는지를 본다.) 바뀐 기존 fixture는 `170_error_on_error_name` 하나였다: `on` 뒤에 `error`도 `stop`도 아닌 단어가 오면 `Expected 'error' or 'stop' after 'on'`(이전 `Expected 'error' after 'on'`). SHELL 명령의 kill(명령이 띄운 자식 프로세스 포함), 호스트 함수가 돌아온 뒤의 멈춤, import한 함수의 `on stop`, 추가 로드 검사는 `interp/StopThreadTest`, 호스트 리스너의 `STOPPED` 상태와 실행 전체 중단은 `interpreter/FacadeTest`가 본다.
+
+## spec v0.40.0 한 단어 `onerror`·`onstop`, 이름이 일어난 일을 받음, `STOP_THREAD(keys, [reason])` (189-190, 그리고 170 삭제)
+
+| fixture | 검증 내용 |
+|---|---|
+| `190_stop_thread_reason` | 키 배열 하나로 여러 스레드를 멈춤(실행 중·중첩 블록에서 기다리는 중·`limit` 아래 기다리는 중); 이유가 `onstop` 이름의 `message`이고, 블록이 값을 돌려주지 않은 항목(블록 없는 함수, 시작 전에 멈춘 스레드, kill된 스레드)의 값이며, 중첩 블록의 워커에도 그대로 전해짐; 문자열이 아닌 이유(`404`)는 `PRINT`가 쓰는 대로; `otherwise`의 `err.message`가 그 이유 |
+| `189_handler_names` | `onerror 이름`이 에러(`message`·`line`)를 받고 핸들러가 부른 함수에 넘길 수 있음; 런타임은 `_ERROR`를 설정하지 않음(스크립트의 변수 그대로); `on`·`error`·`stop`·`config.on`은 평범한 이름; `onstop 이름`의 `message`는 `Stopped by the monitor`; 이름 없는 `onstop`도 실행됨 |
+
+`170_error_on_error_name`(`on` 뒤의 다른 단어)은 삭제했다: 이제 파서의 문법 에러이고, `OnErrorTest.theTwoWordFormsAreSyntaxErrors`가 `on error do`·`on stop do`·`on test do`를 본다. 다른 fixture는 표기만 바뀌었다 — `on error do` → `onerror e do`(`_ERROR` → `e`), `on stop do` → `onstop do` — 그리고 기대 출력이 바뀐 것은 메시지(168·169·187·188: `'onerror'`·`'onstop'`)와 이름으로 받은 멈춘 이유(181·184)다. 여러 키를 따로 넘기던 호출(181·182·183·186)은 키 배열이 되었고, 멈춘 항목의 값이 `{}` 대신 멈춤의 메시지가 되어 181·182·183·185의 기대 출력이 바뀌었으며, 186은 빈 배열·배열 안의 잘못된 키·세 번째 인자 에러를 더 본다.
 
 ## 카테고리별 목록 (v1 유래 84 fixtures)
 

@@ -1,8 +1,8 @@
 # propertee2-java runtime notes
 
 The language is specified in [`LANGUAGE.md`](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md)
-in the ProperTee repository, and this repository keeps no copy of it. propertee2-java 0.51.0
-implements spec **v0.39.0**; [Spec versions and releases](#spec-versions-and-releases) gives the
+in the ProperTee repository, and this repository keeps no copy of it. propertee2-java 0.52.0
+implements spec **v0.40.0**; [Spec versions and releases](#spec-versions-and-releases) gives the
 release that implemented each version.
 
 These notes say how this runtime carries out the spec: the classes behind a rule, the Java host
@@ -94,7 +94,7 @@ thread-observer state.
 interpreter (`doStopThread`). A stop is a per-fiber request on the scheduler
 (`Scheduler.requestStop`): the fiber throws `ThreadStop` — an `Error`, as `AbortError` is — at the
 abort's stop points and also right after it is handed the baton at a statement boundary, and the
-thread's function call (`callUserInContext`, the worker's first script call) runs the `on stop`
+thread's function call (`callUserInContext`, the worker's first script call) runs the `onstop`
 block before its frame is popped. A SHELL command is ended through `Builtins.Interrupts`: the
 scheduler runs the kill on a thread of its own, and the CLI's `SimpleTaskRunner` kills the
 command's process tree. A host listener sees the thread end as `ThreadState.STOPPED`
@@ -265,7 +265,7 @@ engine.setIgnoredFunctions(java.util.Set.of("SHELL"));
 - `Engine.validate(source)`, the host API that returns every violation, is `interp/Validator`,
   added in 0.9.0; syntax errors throw `Parsing.SyntaxException` as usual.
 
-## [`on error`](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#on-error)
+## [`onerror`](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#onerror)
 
 **0.46.0.** A failed run throws its `TeeError` as before; when the handler ran, `TeeError.handler()`
 is set — a `HandlerOutcome` with `kind()` `RETURNED`, `FAILED` or `STOPPED`, the returned `value()`
@@ -280,6 +280,19 @@ and applies the load-time checks (`LoadChecks`) before the first statement; `Pro
 still means stopped. A host builtin's exception (`addRawBuiltin`, the façade's custom builtins) is
 a runtime error at its call, so the handler sees it.
 
+**0.52.0 (spec v0.40.0).** `onerror` and `onstop` are tokens of their own (`K_ONERROR`,
+`K_ONSTOP`) with rules `errorHandler` and `stopHandler` (`ErrorHandlerStmt`, `StopHandlerStmt`),
+each with an optional `name`; `on` is an `ID` again. `runHandler` binds the name to the error
+object with `bindLocal` (a global, as top-level code) and sets no `_ERROR`; `runOnStop` binds
+`onstop`'s name in the function's frame to `{message}`, the `MultiRun.Slot.stopMessage` the first
+accepted stop left (`Stopped by thread 'k'`, `Stopped by the monitor`, `Stopped by the host`, or
+`Stopped because thread 'k' was stopped` for a stop passed down to a nested block).
+`doStopThread` takes one key or a `List` of keys and an optional reason (`TeeFormat.display`, as
+`FAIL` coerces); a reason is passed down to nested blocks as it is. `stoppedValue` gives a stopped
+entry what the block returned unless that is an empty map, else the stop's message. `LoadChecks`
+keeps only the placement rules; the two-word forms are syntax errors
+(`Parsing.SyntaxException`).
+
 ## [Number display (spec v0.14.0)](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#number-display-spec-v0140)
 
 `TeeFormat.formatDouble` reformats JDK `Double.toString` digits into the ECMA layout.
@@ -291,6 +304,7 @@ The release that first implemented each spec version (the details are in
 
 | Spec | propertee2-java |
 | --- | --- |
+| v0.40.0 | 0.52.0 |
 | v0.39.0 | 0.51.0 |
 | v0.38.0 | 0.50.0 |
 | v0.37.0 | 0.46.0 |

@@ -51,7 +51,7 @@ public final class Engine {
     }
 
     /**
-     * Where a failure is reported before the script's {@code on error} handler runs (spec v0.37.0),
+     * Where a failure is reported before the script's {@code onerror} handler runs (spec v0.37.0),
      * so its output follows the error. Without one, the line {@code Runtime error: <report>} goes to
      * the error sink. Either way the run then throws the error with {@link TeeError#handler()} set,
      * and a caller that prints errors itself skips that one.

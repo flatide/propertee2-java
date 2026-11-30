@@ -10,7 +10,7 @@ package com.flatide.propertee2.runtime;
  */
 public class ProperTeeError extends RuntimeException {
 
-    /** How the script's {@code on error} handler ended (spec v0.37.0). The run failed in every case. */
+    /** How the script's {@code onerror} handler ended (spec v0.37.0). The run failed in every case. */
     public enum HandlerEnd {
         /** It reached its end or a {@code return}. */
         RETURNED,
@@ -29,7 +29,7 @@ public class ProperTeeError extends RuntimeException {
     }
 
     /**
-     * A run that failed after its {@code on error} handler ran (spec v0.37.0): how it ended, the
+     * A run that failed after its {@code onerror} handler ran (spec v0.37.0): how it ended, the
      * value it returned — {@code {}} without a {@code return}, or when an error or a stop ended it —
      * and the error that ended it, positioned as {@link #getMessage()} is.
      */
@@ -40,7 +40,7 @@ public class ProperTeeError extends RuntimeException {
         this.handlerError = handlerError;
     }
 
-    /** True when the script's {@code on error} handler ran; the run failed all the same. */
+    /** True when the script's {@code onerror} handler ran; the run failed all the same. */
     public boolean handled() { return handlerEnd != null; }
 
     /** How the handler ended, or {@code null} when no handler ran. */

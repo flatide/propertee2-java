@@ -1,6 +1,38 @@
 # Changelog
 
-## Unreleased
+## 0.52.0
+
+**Spec v0.40.0 — `onerror` and `onstop`: one word each, naming what happened.** Breaking at the
+grammar level. `on error` and `on stop` were `on` followed by a name, so the grammar took any word
+there (`on test do`) and only the load-time check refused it; a tool that checks the syntax
+without loading the script saw nothing wrong.
+
+- **Grammar:** `K_ONERROR` (`onerror`) and `K_ONSTOP` (`onstop`) replace `K_ON`; `errorHandler`
+  and the new `stopHandler` take an optional `name`. The parser refuses `on error do`, `on stop do`
+  and `on test do` (`Parsing.SyntaxException`). `on` is no longer reserved: a variable named `on`
+  and `config.on` work again.
+- **The name receives what happened:** `onerror e do` binds `e` — a global, as the handler is
+  top-level code — to `{message, line, column, source}`; `onstop s do` binds the local `s` to
+  `{message}`: `Stopped by thread 'k'`, `Stopped by the monitor`, `Stopped by the host`, or
+  `Stopped because thread 'k' was stopped`. The name may be left out.
+- **`STOP_THREAD(keys, [reason])` / `KILL_THREAD(keys, [reason])`:** `keys` is one key or an array
+  of keys, all stopped in the one call (a loop of calls lets a waiting thread be admitted between
+  two calls); `reason`, coerced as `FAIL` coerces, is the stop's message and reaches nested blocks.
+  `STOP_THREAD("a", "b")` now stops `a` for the reason `"b"`. New errors: `… requires a thread key
+  or an array of keys` (no argument; was `… requires at least one thread key`, which an empty
+  array now gives), `… takes at most 2 arguments`.
+- **A stopped entry says why:** its value is what the `onstop` block returned, unless that is `{}`
+  — then, as for a killed thread, one stopped before it started or one with no block, the stop's
+  message (was `{}`). The host listener's `result` and the observer's value follow.
+- **`_ERROR` is gone:** the runtime no longer sets it.
+- Load checks: `'onerror' must come right after the imports`, `A script can have only one
+  'onerror'`, `'onstop' must come at the end of a function`, `A function can have only one
+  'onstop'`; `Expected 'error' or 'stop' after 'on'` is gone.
+- Comments, the CLI's `--help` and the docs say `onerror`/`onstop`.
+
+Fixtures: `189_handler_names` and `190_stop_thread_reason` new; `170_error_on_error_name`
+removed (now a syntax error); the others use the new words and key arrays, and
+168/169/181/182/183/184/185/186/187/188 have new expected text (184 in all). `OnErrorTest` +2.
 
 - **Docs:** this repository no longer keeps `docs/LANGUAGE.md`, its runtime-annotated copy of the
   spec (user decision: the implementations keep no copy and point to the spec). The README links

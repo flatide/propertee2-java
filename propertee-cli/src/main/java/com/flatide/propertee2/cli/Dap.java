@@ -238,7 +238,7 @@ final class Dap {
             exitCode = 1;
         } catch (TeeError e) {
             // script runtime error: normal output, and exit 1 as in script mode (spec v0.37.0);
-            // reported already when an `on error` handler ran
+            // reported already when an `onerror` handler ran
             if (e.handler() == null) output("stdout", "Runtime error: " + e.positioned() + "\n");
             exitCode = 1;
         } catch (DebugQuit ignored) {

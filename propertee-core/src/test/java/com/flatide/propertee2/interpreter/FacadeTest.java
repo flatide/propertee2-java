@@ -481,7 +481,7 @@ class FacadeTest {
         ProperTeeParser.RootContext tree = ScriptParser.parse(
                 "function w() do\n" +
                 "    SLEEP(5000)\n" +
-                "    on stop do\n" +
+                "    onstop do\n" +
                 "        return 7\n" +
                 "    end\n" +
                 "end\n" +
@@ -502,7 +502,7 @@ class FacadeTest {
     }
 
     /**
-     * A host stops one worker from outside the run (TeeBox's thread table): STOP runs its `on stop`
+     * A host stops one worker from outside the run (TeeBox's thread table): STOP runs its `onstop`
      * block, KILL does not, and one waiting for its turn never starts. The main thread, an ended
      * worker and an unknown id are refused.
      */
@@ -522,7 +522,7 @@ class FacadeTest {
                 "function w(name) do\n" +
                 "    SLEEP(5000)\n" +
                 "    PRINT(\"never: \" + name)\n" +
-                "    on stop do\n" +
+                "    onstop do\n" +
                 "        PRINT(name, \"cleans up\")\n" +
                 "        return name + \" stopped\"\n" +
                 "    end\n" +
@@ -555,19 +555,20 @@ class FacadeTest {
         org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(4),
                 () -> new Scheduler(visitor, listener).run(visitor.createRootStepper(tree)));
         assertEquals(List.of(false, false, false, true, true, true), taken);
-        assertEquals(List.of("a cleans up", "q done quick", "a stopped a stopped", "b stopped {}", "c stopped {}"),
+        assertEquals(List.of("a cleans up", "q done quick", "a stopped a stopped",
+                        "b stopped Stopped by the host", "c stopped Stopped by the host"),
                 stdoutLines);
         assertFalse(visitor.stopThread(ids.get("a"), false), "the run is over");
     }
 
-    /** A stop of the whole run ends every thread at once and runs no `on stop` block. */
+    /** A stop of the whole run ends every thread at once and runs no `onstop` block. */
     @Test void aStopOfTheRunRunsNoOnStopBlock() {
         List<String> stdoutLines = new ArrayList<>();
         ProperTeeInterpreter visitor = facade(stdoutLines, new ArrayList<>(), new BuiltinFunctions[1]);
         ProperTeeParser.RootContext tree = ScriptParser.parse(
                 "function w() do\n" +
                 "    SLEEP(60000)\n" +
-                "    on stop do\n" +
+                "    onstop do\n" +
                 "        PRINT(\"never\")\n" +
                 "    end\n" +
                 "end\n" +
@@ -610,7 +611,7 @@ class FacadeTest {
         assertEquals(Map.of("a", "error", "b", "completed"), ended);
     }
 
-    // ---- on error (spec v0.37.0) --------------------------------------------
+    // ---- onerror (spec v0.37.0) --------------------------------------------
 
     private static ProperTeeInterpreter facade(List<String> stdoutLines, List<String> stderrLines,
                                                BuiltinFunctions[] built) {
@@ -627,7 +628,7 @@ class FacadeTest {
         List<String> stderrLines = new ArrayList<>();
         ProperTeeInterpreter visitor = facade(stdoutLines, stderrLines, new BuiltinFunctions[1]);
         ProperTeeParser.RootContext tree = ScriptParser.parse(
-                "on error do\n    PRINT(\"handler\")\n    return {\"failed\": true}\nend\nFAIL(\"boom\")\n",
+                "onerror e do\n    PRINT(\"handler\")\n    return {\"failed\": true}\nend\nFAIL(\"boom\")\n",
                 new ArrayList<>());
         com.flatide.propertee2.runtime.ProperTeeError e =
                 org.junit.jupiter.api.Assertions.assertThrows(com.flatide.propertee2.runtime.ProperTeeError.class,
@@ -677,7 +678,7 @@ class FacadeTest {
         ProperTeeInterpreter visitor = facade(stdoutLines, new ArrayList<>(), built);
         built[0].register("STOP_NOW", args -> { visitor.abort(); return 1; });   // the host's Stop, mid-statement
         ProperTeeParser.RootContext tree = ScriptParser.parse(
-                "on error do\n    PRINT(\"handler\")\nend\nx = STOP_NOW() + nope\n", new ArrayList<>());
+                "onerror e do\n    PRINT(\"handler\")\nend\nx = STOP_NOW() + nope\n", new ArrayList<>());
         org.junit.jupiter.api.Assertions.assertThrows(com.flatide.propertee2.runtime.ProperTeeAborted.class,
                 () -> new Scheduler(visitor).run(visitor.createRootStepper(tree)));
         assertEquals(List.of(), stdoutLines);
@@ -688,7 +689,7 @@ class FacadeTest {
         List<String> stdoutLines = new ArrayList<>();
         ProperTeeInterpreter visitor = facade(stdoutLines, new ArrayList<>(), new BuiltinFunctions[1]);
         ProperTeeParser.RootContext tree = ScriptParser.parse(
-                "on error do\n    PRINT(\"handler\")\n    SLEEP(60000)\n    PRINT(\"never\")\nend\nFAIL(\"boom\")\n",
+                "onerror e do\n    PRINT(\"handler\")\n    SLEEP(60000)\n    PRINT(\"never\")\nend\nFAIL(\"boom\")\n",
                 new ArrayList<>());
         abortSoon(visitor);
         com.flatide.propertee2.runtime.ProperTeeError e =
@@ -707,7 +708,7 @@ class FacadeTest {
         List<String> stderrLines = new ArrayList<>();
         ProperTeeInterpreter visitor = facade(new ArrayList<>(), stderrLines, new BuiltinFunctions[1]);
         ProperTeeParser.RootContext tree = ScriptParser.parse(
-                "on error do\n    x = nope\nend\nFAIL(\"boom\")\n", new ArrayList<>());
+                "onerror e do\n    x = nope\nend\nFAIL(\"boom\")\n", new ArrayList<>());
         com.flatide.propertee2.runtime.ProperTeeError e =
                 org.junit.jupiter.api.Assertions.assertThrows(com.flatide.propertee2.runtime.ProperTeeError.class,
                         () -> new Scheduler(visitor).run(visitor.createRootStepper(tree)));
@@ -728,7 +729,7 @@ class FacadeTest {
         ProperTeeInterpreter visitor = facade(stdoutLines, stderrLines, built);
         built[0].register("REFUSE", args -> { throw new IllegalArgumentException("REFUSE(): not allowed"); });
         ProperTeeParser.RootContext tree = ScriptParser.parse(
-                "on error do\n    PRINT(\"handler:\", _ERROR.message)\nend\nx = 1 + REFUSE()\n", new ArrayList<>());
+                "onerror e do\n    PRINT(\"handler:\", e.message)\nend\nx = 1 + REFUSE()\n", new ArrayList<>());
         com.flatide.propertee2.runtime.ProperTeeError e =
                 org.junit.jupiter.api.Assertions.assertThrows(com.flatide.propertee2.runtime.ProperTeeError.class,
                         () -> new Scheduler(visitor).run(visitor.createRootStepper(tree)));
@@ -739,7 +740,7 @@ class FacadeTest {
         ProperTeeInterpreter again = facade(new ArrayList<>(), stderrLines, built);
         built[0].register("REFUSE", args -> { throw new IllegalArgumentException("REFUSE(): not allowed"); });
         ProperTeeParser.RootContext inHandler = ScriptParser.parse(
-                "on error do\n    REFUSE()\nend\nFAIL(\"first\")\n", new ArrayList<>());
+                "onerror e do\n    REFUSE()\nend\nFAIL(\"first\")\n", new ArrayList<>());
         com.flatide.propertee2.runtime.ProperTeeError h =
                 org.junit.jupiter.api.Assertions.assertThrows(com.flatide.propertee2.runtime.ProperTeeError.class,
                         () -> new Scheduler(again).run(again.createRootStepper(inHandler)));
@@ -762,7 +763,7 @@ class FacadeTest {
         ProperTeeInterpreter visitor = facade(new ArrayList<>(), stderrLines, built);
         built[0].register("HALT", args -> { visitor.abort(); throw new IllegalStateException("killed"); });
         ProperTeeParser.RootContext tree = ScriptParser.parse(
-                "on error do\n    PRINT(\"handler\")\nend\nx = 1 + HALT()\n", new ArrayList<>());
+                "onerror e do\n    PRINT(\"handler\")\nend\nx = 1 + HALT()\n", new ArrayList<>());
         org.junit.jupiter.api.Assertions.assertThrows(com.flatide.propertee2.runtime.ProperTeeAborted.class,
                 () -> new Scheduler(visitor).run(visitor.createRootStepper(tree)));
         assertEquals(List.of(), stderrLines);
@@ -770,7 +771,7 @@ class FacadeTest {
         ProperTeeInterpreter again = facade(new ArrayList<>(), stderrLines, built);
         built[0].register("HALT", args -> { again.abort(); throw new IllegalStateException("killed"); });
         ProperTeeParser.RootContext inHandler = ScriptParser.parse(
-                "on error do\n    HALT()\n    PRINT(\"never\")\nend\nFAIL(\"first\")\n", new ArrayList<>());
+                "onerror e do\n    HALT()\n    PRINT(\"never\")\nend\nFAIL(\"first\")\n", new ArrayList<>());
         com.flatide.propertee2.runtime.ProperTeeError h =
                 org.junit.jupiter.api.Assertions.assertThrows(com.flatide.propertee2.runtime.ProperTeeError.class,
                         () -> new Scheduler(again).run(again.createRootStepper(inHandler)));

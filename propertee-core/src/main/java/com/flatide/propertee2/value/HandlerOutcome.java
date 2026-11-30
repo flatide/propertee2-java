@@ -1,7 +1,7 @@
 package com.flatide.propertee2.value;
 
 /**
- * How a script's {@code on error} handler ended (spec v0.37.0), handed to the host with the failure
+ * How a script's {@code onerror} handler ended (spec v0.37.0), handed to the host with the failure
  * ({@link TeeError#handler()}). The run fails in every case.
  *
  * @param kind  {@code RETURNED} — the handler reached its end or a {@code return}; {@code FAILED} —

@@ -19,7 +19,7 @@ import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
-/** Spec v0.37.0 — {@code on error}, as a host sees it, and the load-time checks. */
+/** Spec v0.37.0 — {@code onerror}, as a host sees it, and the load-time checks. */
 class OnErrorTest {
 
     private final List<String> lines = new ArrayList<>();   // both channels, in order
@@ -30,8 +30,8 @@ class OnErrorTest {
 
     @Test void theHandlersValueReachesTheHostAfterTheReportedError() {
         TeeError e = fail(new Engine(), """
-                on error do
-                    PRINT("handler:", _ERROR.message)
+                onerror e do
+                    PRINT("handler:", e.message)
                     return {"failed": true}
                 end
                 FAIL("boom")
@@ -43,13 +43,13 @@ class OnErrorTest {
     }
 
     @Test void aHandlerWithoutReturnGivesTheEmptyObject() {
-        TeeError e = fail(new Engine(), "on error do\n    PRINT(\"h\")\nend\nx = 1 / 0\n");
+        TeeError e = fail(new Engine(), "onerror e do\n    PRINT(\"h\")\nend\nx = 1 / 0\n");
         assertEquals(HandlerOutcome.Kind.RETURNED, e.handler().kind());
         assertEquals(Map.of(), e.handler().value());
     }
 
     @Test void anErrorInTheHandlerEndsItAndTheHostGetsTheEmptyObject() {
-        TeeError e = fail(new Engine(), "on error do\n    x = nope\n    return 1\nend\nFAIL(\"first\")\n");
+        TeeError e = fail(new Engine(), "onerror e do\n    x = nope\n    return 1\nend\nFAIL(\"first\")\n");
         assertEquals(List.of("Runtime error: Runtime Error at line 5:1: first",
                 "[HANDLER ERROR] Runtime Error at line 2:9: Variable 'nope' is not defined"), lines);
         assertEquals(HandlerOutcome.Kind.FAILED, e.handler().kind());
@@ -61,7 +61,7 @@ class OnErrorTest {
     @Test void aHostReporterReplacesTheReportedLine() {
         List<String> reported = new ArrayList<>();
         TeeError e = fail(new Engine().setFailureReporter(err -> reported.add(err.positioned())),
-                "on error do\n    PRINT(\"h\")\nend\nFAIL(\"boom\")\n");
+                "onerror e do\n    PRINT(\"h\")\nend\nFAIL(\"boom\")\n");
         assertEquals(List.of("Runtime Error at line 4:1: boom"), reported);
         assertEquals(List.of("h"), lines);
         assertEquals(HandlerOutcome.Kind.RETURNED, e.handler().kind());
@@ -83,8 +83,8 @@ class OnErrorTest {
     @Test void aSessionSnippetRunsItsOwnHandler() {
         Engine.Session session = new Engine().session(Map.of(), lines::add, lines::add);
         TeeError e = assertThrows(TeeError.class, () -> session.eval("""
-                on error do
-                    PRINT("snippet handler:", _ERROR.line)
+                onerror e do
+                    PRINT("snippet handler:", e.line)
                 end
                 x = 1
                 y = x.missing
@@ -103,7 +103,7 @@ class OnErrorTest {
         try {
             Files.writeString(f, "one\ntwo\n");
             TeeError e = assertThrows(TeeError.class, () -> new Engine().execute("""
-                    on error do
+                    onerror e do
                         x = FILE_LINES(f)
                         DELETE_FILE(f)
                         return x
@@ -127,7 +127,7 @@ class OnErrorTest {
             Files.writeString(f, "one\n");
             Engine.Session session = new Engine().session(Map.of("f", f.toString()), lines::add, lines::add);
             TeeError e = assertThrows(TeeError.class, () -> session.eval(
-                    "on error do\n    PRINT(\"handler\")\nend\nx = FILE_LINES(f)\nDELETE_FILE(f)\nreturn x\n"));
+                    "onerror e do\n    PRINT(\"handler\")\nend\nx = FILE_LINES(f)\nDELETE_FILE(f)\nreturn x\n"));
             assertEquals(List.of("Runtime error: Runtime Error at line 6:1: FILE_LINES() cannot read '" + f
                     + "': " + REWRITTEN, "handler"), lines);
             assertEquals(HandlerOutcome.Kind.RETURNED, e.handler().kind());
@@ -180,7 +180,7 @@ class OnErrorTest {
 
     @Test void errorSourceNamesTheModuleAndAModulesOwnHandlerIsSkipped() {
         String out = new Engine().setModuleResolver(modules(Map.of("util", """
-                on error do
+                onerror e do
                     PRINT("the module's handler does not run in import mode")
                 end
                 function boom(x) do
@@ -188,8 +188,8 @@ class OnErrorTest {
                 end
                 """))).run("""
                 import util as u
-                on error do
-                    PRINT("source:", _ERROR.source, "line", _ERROR.line, "column", _ERROR.column)
+                onerror e do
+                    PRINT("source:", e.source, "line", e.line, "column", e.column)
                 end
                 u::boom({})
                 """);
@@ -238,9 +238,9 @@ class OnErrorTest {
     }
 
     @Test void theHandlerComesRightAfterTheImports() {
-        assertNull(refusal("import a as b\non error do\n    PRINT(1)\nend\nPRINT(2)\n"));
-        assertEquals("Runtime Error at line 3:5: 'on error' must come right after the imports",
-                refusal("function f() do\n    PRINT(1)\n    on error do\n    end\nend\n"));
+        assertNull(refusal("import a as b\nonerror e do\n    PRINT(1)\nend\nPRINT(2)\n"));
+        assertEquals("Runtime Error at line 3:5: 'onerror' must come right after the imports",
+                refusal("function f() do\n    PRINT(1)\n    onerror e do\n    end\nend\n"));
     }
 
     @Test void aReturnValueStartsOnTheReturnLine() {
@@ -256,5 +256,26 @@ class OnErrorTest {
         assertEquals("Runtime Error at line 1:1: 'if' is not available in this environment", hiddenFirst.positioned());
         TeeError ruleFirst = LoadChecks.firstViolation(Parsing.parse("break\nSHELL(\"x\")\n"), Set.of(), Set.of("SHELL"));
         assertEquals("Runtime Error at line 1:1: 'break' must be inside a loop", ruleFirst.positioned());
+    }
+
+    /**
+     * Spec v0.40.0: `onerror` and `onstop` are one word each, so the parser itself refuses the
+     * two-word forms of v0.37.0–v0.39.0 and any other word after `on`; `on` is a name again.
+     */
+    @Test void theTwoWordFormsAreSyntaxErrors() {
+        for (String source : new String[] {
+                "on error do\n    PRINT(1)\nend\nPRINT(2)\n",
+                "function f() do\n    PRINT(1)\n    on stop do\n    end\nend\n",
+                "on test do\nend\n"}) {
+            assertThrows(com.flatide.propertee2.Parsing.SyntaxException.class, () -> new Engine().run(source), source);
+        }
+        assertEquals("1 true\n", new Engine().run("on = 1\nconfig = {\"on\": true}\nPRINT(on, config.on)\n"));
+    }
+
+    /** The name is optional; without one the handler runs all the same and sees no error object. */
+    @Test void aHandlerWithoutANameRunsAllTheSame() {
+        TeeError e = fail(new Engine(), "onerror do\n    PRINT(\"handler\")\nend\nx = 1 / 0\n");
+        org.junit.jupiter.api.Assertions.assertNotNull(e.handler(), "the handler ran");
+        org.junit.jupiter.api.Assertions.assertTrue(lines.contains("handler"), lines.toString());
     }
 }

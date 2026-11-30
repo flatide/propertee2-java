@@ -49,7 +49,7 @@ class CallDepthTest {
     @Test void theHandlerRunsAfterTheLimitAndCanCallFunctions() {
         assertEquals("Runtime error: Runtime Error at line 6:12: " + LIMIT + "\nhandler: 64\n",
                 new Engine().run("""
-                on error do
+                onerror e do
                     PRINT("handler:", down(1, 64))
                 end
                 function down(n, max) do

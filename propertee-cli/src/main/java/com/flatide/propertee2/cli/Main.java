@@ -25,7 +25,7 @@ import java.util.Map;
  * commands print, on stderr, while they run.
  *
  * <p>Exit codes (spec v0.37.0): 0 = the run completed; 1 = it failed or was refused — a runtime error,
- * whether an {@code on error} handler ran or not, a syntax error, a refusal at load, a module error, or
+ * whether an {@code onerror} handler ran or not, a syntax error, a refusal at load, a module error, or
  * an input file that could not be read; 2 = bad command-line usage. A runtime error is still printed
  * on stdout, where it always was; until 0.46.0 it exited 0.
  */
@@ -120,7 +120,7 @@ public final class Main {
      * program's {@code PRINT} output is discarded and {@code out} receives only the run's result —
      * {@link Engine.Outcome#result()} as one line of JSON — while runtime diagnostics stay on
      * {@code err}; a runtime error then goes to {@code err} as well and exits 1. After a failure the
-     * result is the value the script's {@code on error} handler returned, when one ran, and nothing
+     * result is the value the script's {@code onerror} handler returned, when one ran, and nothing
      * otherwise. With {@code showShell} the output of {@code SHELL} commands is also written to
      * {@code err} while they run; {@code out} and what {@code SHELL} returns are the same either way.
      */
@@ -148,7 +148,7 @@ public final class Main {
             // diagnostics ([THREAD ERROR]/[MONITOR ERROR]/loop warnings) go to stderr, as in v1/js.
             Path entry = Path.of(file).toAbsolutePath().normalize();
             Path moduleRoot = configuredModuleRoot != null ? configuredModuleRoot : entry.getParent();
-            // A failure is reported where it always was, before an `on error` handler runs.
+            // A failure is reported where it always was, before an `onerror` handler runs.
             PrintStream errors = resultOnly ? err : out;
             Engine.Outcome outcome = new Engine().setTaskRunner(taskRunner).setArgs(scriptArgs)
                     .setSourceId(entry.toString())
@@ -175,7 +175,7 @@ public final class Main {
             return 1;
         } catch (TeeError e) {
             // a script runtime error: on stdout, part of the output, or on stderr under --result-only.
-            // When an `on error` handler ran it was reported before the handler; under --result-only
+            // When an `onerror` handler ran it was reported before the handler; under --result-only
             // the handler's value is the result.
             if (e.handler() == null) (resultOnly ? err : out).println("Runtime error: " + e.positioned());
             else if (resultOnly) out.println(TeeFormat.json(e.handler().value()));
@@ -229,7 +229,7 @@ public final class Main {
                                        PRINT output is discarded, stderr output is kept, and
                                        a runtime error, or a result JSON cannot hold (Infinity,
                                        NaN), goes to stderr with exit code 1; after a failure
-                                       the result is what an `on error` handler returned
+                                       the result is what an `onerror` handler returned
                   --show-shell         show what SHELL commands print, on stderr, while they
                                        run, line by line. SHELL returns the same output as
                                        without it, and stdout is unchanged

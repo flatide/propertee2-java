@@ -160,12 +160,12 @@ public final class Interpreter {
         }
     }
 
-    // ---- on error (spec v0.37.0) ------------------------------------------
+    // ---- onerror (spec v0.37.0) ------------------------------------------
 
     private java.util.function.Consumer<TeeError> failureReporter;
 
     /**
-     * Where the runtime reports a failure before the script's {@code on error} handler runs, so a
+     * Where the runtime reports a failure before the script's {@code onerror} handler runs, so a
      * handler that hangs or fails cannot hide it. Without one, the line {@code Runtime error: <report>}
      * goes to the error sink. A host that prints a run's error itself skips an error whose
      * {@link TeeError#handler()} is set: it was reported here.
@@ -200,7 +200,7 @@ public final class Interpreter {
             for (int i = at + 1; i < stmts.size(); i++) {
                 if (stmts.get(i) instanceof FuncDefStmtContext f) defineFunction(f.functionDef());
             }
-            ec().globalsView.put("_ERROR", errorObject(e));
+            if (handler.name != null) bindLocal(handler.name.getText(), errorObject(e));   // a global: top-level code
             try {
                 for (; h < body.size(); h++) { exec(body.get(h)); coop.yield_(); }
             } catch (Signals.Return r) {
@@ -224,7 +224,7 @@ public final class Interpreter {
         }
     }
 
-    /** {@code _ERROR}: the error's message and position, as the report gives them, and its source. */
+    /** What {@code onerror e} names: the error's message and position, as the report gives them, and its source. */
     private Map<String, Object> errorObject(TeeError e) {
         Map<String, Object> o = new LinkedHashMap<>();
         o.put("message", e.getMessage());
@@ -354,7 +354,7 @@ public final class Interpreter {
                 return null;                   // unreachable: refused at load (spec v0.37.0)
             }
         } catch (TeeError e) {
-            throw failure(e, stmts, i);        // a snippet's own `on error` runs as a script's does
+            throw failure(e, stmts, i);        // a snippet's own `onerror` runs as a script's does
         }
     }
 
@@ -408,7 +408,7 @@ public final class Interpreter {
                 throw e;
             } catch (RuntimeException e) {
                 // A host's exception is a runtime error at the call (spec v0.37.0), so the script's
-                // `on error` sees it; a stop is an Error and passes through.
+                // `onerror` sees it; a stop is an Error and passes through.
                 throw new TeeError(e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
             }
             String nonFinite = Values.hostNonFinite(v, name + "() result");     // spec v0.36.0
@@ -434,7 +434,8 @@ public final class Interpreter {
         void error(int id, Throwable error);
         /**
          * Another thread ended this one — {@code STOP_THREAD}/{@code KILL_THREAD} (spec v0.39.0);
-         * {@code value} is what its {@code on stop} block returned, or {@code {}}. An observer that
+         * {@code value} is the entry's: what its {@code onstop} block returned, else the stop's
+         * message (spec v0.40.0). An observer that
          * does not know the state sees an error, so the thread does not stay running.
          */
         default void stopped(int id, Object value) { error(id, new IllegalStateException("Thread stopped")); }
@@ -447,7 +448,7 @@ public final class Interpreter {
     /**
      * Host API (spec v0.39.0): stop or kill one {@code multi} worker from outside the run, as
      * {@code STOP_THREAD}/{@code KILL_THREAD} do from a script — a worker waiting for its turn
-     * never starts, a running one ends at its next stop point, after its {@code on stop} block
+     * never starts, a running one ends at its next stop point, after its {@code onstop} block
      * unless {@code kill}. Thread-safe: the stop is carried out on the baton
      * ({@link Scheduler#runOnBaton}). {@code threadId} is the id the {@link ThreadObserver} was
      * given. False when no worker of that id has yet to end: an ended one, the main thread (0), an
@@ -457,7 +458,7 @@ public final class Interpreter {
         MultiRun.Slot slot = liveSlots.get(threadId);
         if (slot == null || slot.ended) return false;
         int kind = kill ? ThreadStop.KILL : ThreadStop.STOP;
-        return coop.scheduler().runOnBaton("host-stop-" + threadId, () -> stopThread(slot, kind));
+        return coop.scheduler().runOnBaton("host-stop-" + threadId, () -> stopThread(slot, kind, "Stopped by the host", null));
     }
     private final java.util.concurrent.atomic.AtomicInteger workerIdSeq =
             new java.util.concurrent.atomic.AtomicInteger(0);          // 0 reserved for the main thread
@@ -486,6 +487,7 @@ public final class Interpreter {
                 case ParallelExecStmtContext p -> execMulti(p.parallelStmt());
                 case SpawnExecStmtContext sp   -> execSpawn(sp.spawnStmt());
                 case ErrorHandlerStmtContext h -> { }   // runs only after an error (spec v0.37.0)
+                case StopHandlerStmtContext h -> { }    // runs only when STOP_THREAD ends the thread (spec v0.39.0)
                 default -> throw err("unsupported statement", s);
             }
         } catch (TeeError e) {
@@ -620,7 +622,7 @@ public final class Interpreter {
         run.endUnstarted = slot -> {
             slot.ended = true;
             liveSlots.remove(slot.tid);
-            Object value = Values.emptyObject();
+            Object value = stoppedValue(slot);
             collection.put(slot.key, Result.stopped(value));
             if (threadObserver != null) threadObserver.stopped(slot.tid, value);
             remaining.decrementAndGet();
@@ -672,8 +674,9 @@ public final class Interpreter {
                     throw e;
                 } catch (ThreadStop e) {
                     // Another thread ended this one (spec v0.39.0): not an error, nothing reported.
-                    // The value is what its `on stop` block returned (callUserInContext ran it).
-                    Object value = slot.stopValue != null ? slot.stopValue : Values.emptyObject();
+                    // The value is what its `onstop` block returned (callUserInContext ran it), else
+                    // the stop's message.
+                    Object value = stoppedValue(slot);
                     collection.put(p.key(), Result.stopped(value));
                     if (threadObserver != null) threadObserver.stopped(tid, value);
                 } catch (Throwable e) {
@@ -1770,7 +1773,7 @@ public final class Interpreter {
         for (int i = 0; i < fn.params().size(); i++) {
             frame.put(fn.params().get(i), i < args.size() ? Values.deepCopy(args.get(i)) : Values.emptyObject());
         }
-        // A worker's first script call is its thread's function: its `on stop` block belongs to it.
+        // A worker's first script call is its thread's function: its `onstop` block belongs to it.
         MultiRun.Slot slot = ec().slot;
         boolean threadFunction = slot != null && !slot.entryCalled;
         if (threadFunction) slot.entryCalled = true;
@@ -1804,12 +1807,18 @@ public final class Interpreter {
     }
 
     /**
-     * STOP_THREAD ended the thread this call runs (spec v0.39.0): the function's {@code on stop}
+     * STOP_THREAD ended the thread this call runs (spec v0.39.0): the function's {@code onstop}
      * block runs here, in its scope as the stop left it, and what it returns is the entry's value.
      * KILL_THREAD runs no block, and ends one that runs; an error ends it, reported as a worker's.
      */
     private void runOnStop(UserFunction fn, ThreadStop stop, MultiRun.Slot slot) {
         if (stop.kill() || fn.onStop() == null) return;
+        if (fn.onStop().name != null) {
+            // `onstop s do` names the stop (spec v0.40.0): a local, as a loop variable is
+            Map<String, Object> info = new LinkedHashMap<>();
+            info.put("message", slot.stopMessage != null ? slot.stopMessage : "Stopped");
+            bindLocal(fn.onStop().name.getText(), info);
+        }
         try {
             execBlock(fn.onStop().block());
         } catch (Signals.Return r) {
@@ -1831,9 +1840,13 @@ public final class Interpreter {
     private Object doStopThread(String name, List<Object> args, ParserRuleContext ctx) {
         MultiRun block = ec().block;
         if (block == null) throw err(name + "() can only be used in a multi worker or monitor", ctx);
-        if (args.isEmpty()) throw err(name + "() requires at least one thread key", ctx);
+        if (args.isEmpty()) throw err(name + "() requires a thread key or an array of keys", ctx);
+        if (args.size() > 2) throw err(name + "() takes at most 2 arguments", ctx);
+        // spec v0.40.0: one key, or an array of keys, stopped in one call — all at the same moment
+        List<?> keys = args.get(0) instanceof List<?> list ? list : List.of(args.get(0));
+        if (keys.isEmpty()) throw err(name + "() requires at least one thread key", ctx);
         List<MultiRun.Slot> targets = new ArrayList<>();
-        for (Object a : args) {
+        for (Object a : keys) {
             String key;
             if (a instanceof String str) key = str;
             else if (Values.isInteger(a)) key = TeeFormat.display(a);    // as `thread 42:` makes "42"
@@ -1843,7 +1856,13 @@ public final class Interpreter {
             targets.add(slot);
         }
         int kind = name.equals("KILL_THREAD") ? ThreadStop.KILL : ThreadStop.STOP;
-        for (MultiRun.Slot slot : targets) stopThread(slot, kind);
+        // The stop's message: the reason given, else who asked. A reason also reaches the threads
+        // of the blocks the named threads wait at; without one, those say whose stop it was.
+        String reason = args.size() > 1 ? TeeFormat.display(args.get(1)) : null;   // coerced like FAIL's
+        String message = reason != null ? reason
+                : ec().mode == ExecContext.Mode.MONITOR ? "Stopped by the monitor"
+                : "Stopped by thread '" + ec().slot.key + "'";
+        for (MultiRun.Slot slot : targets) stopThread(slot, kind, message, reason);
         return Values.emptyObject();
     }
 
@@ -1851,16 +1870,31 @@ public final class Interpreter {
      * One worker: one waiting for its turn ends now; a running one is asked to stop, and so are the
      * threads of the multi blocks it runs, with the same kind of stop — it ends once they have.
      */
-    private void stopThread(MultiRun.Slot slot, int kind) {
+    private void stopThread(MultiRun.Slot slot, int kind, String message, String reason) {
         if (slot.ended) return;
         if (slot.fiber == null) {
+            slot.stopMessage = message;
             slot.block.endUnstarted.accept(slot);
             return;
         }
         if (!coop.scheduler().requestStop(slot.fiber, kind)) return;   // ended, or asked already
+        if (slot.stopMessage == null) slot.stopMessage = message;
         for (MultiRun inner : new ArrayList<>(slot.nested)) {
-            for (MultiRun.Slot child : inner.slots.values()) stopThread(child, kind);
+            for (MultiRun.Slot child : inner.slots.values()) {
+                stopThread(child, kind,
+                        reason != null ? reason : "Stopped because thread '" + slot.key + "' was stopped", reason);
+            }
         }
+    }
+
+    /**
+     * A stopped worker's entry value (spec v0.40.0): what its {@code onstop} block returned, unless
+     * that is nothing ({@code {}}, the no-value sentinel) — then the stop's message, as an error
+     * entry holds its error's message.
+     */
+    private static Object stoppedValue(MultiRun.Slot slot) {
+        if (slot.stopValue != null && !(slot.stopValue instanceof Map<?, ?> m && m.isEmpty())) return slot.stopValue;
+        return slot.stopMessage != null ? slot.stopMessage : "Stopped";
     }
 
     /** SLEEP(ms) — cooperative pause (design §3, seam 1). Releases the baton so other fibers advance. */

@@ -15,7 +15,7 @@ public final class Fiber {
 
     // Stopping one thread (spec v0.39.0). stopRequest is the strongest stop asked for — 0 none,
     // STOP, KILL — and stopHandled the one already thrown, so a STOP is thrown once and the
-    // thread's `on stop` block runs; a KILL after it is thrown again and ends the block.
+    // thread's `onstop` block runs; a KILL after it is thrown again and ends the block.
     volatile int stopRequest = 0;
     volatile int stopHandled = 0;
     volatile Runnable interrupter;  // ends the wait the fiber is in off the baton (a SHELL command)
