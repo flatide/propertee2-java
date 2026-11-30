@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Docs:** this repository no longer keeps `docs/LANGUAGE.md`, its runtime-annotated copy of the
+  spec (user decision: the implementations keep no copy and point to the spec). The README links
+  to [`LANGUAGE.md`](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md) in the ProperTee
+  repository. The copy's runtime notes and Java host examples moved to `docs/runtime-notes.md`,
+  each under the name of its spec section and linked to it, with a table of the release that
+  implemented each spec version.
+
 ## 0.51.0
 
 **Spec v0.39.0 — stopping a thread: `STOP_THREAD`, `KILL_THREAD` and `on stop`.** Two new

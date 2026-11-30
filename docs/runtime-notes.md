@@ -1,0 +1,359 @@
+# propertee2-java runtime notes
+
+The language is specified in [`LANGUAGE.md`](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md)
+in the ProperTee repository, and this repository keeps no copy of it. propertee2-java 0.51.0
+implements spec **v0.39.0**; [Spec versions and releases](#spec-versions-and-releases) gives the
+release that implemented each version.
+
+These notes say how this runtime carries out the spec: the classes behind a rule, the Java host
+API, and the fixtures that pin a behavior. Each heading is the name of the spec section a note
+belongs to and links to it. Until 0.51.0 they were runtime notes inside `docs/LANGUAGE.md`, this
+repository's annotated copy of the spec.
+
+## [Integer vs decimal is nominal (spec v0.14.0)](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#integer-vs-decimal-is-nominal-spec-v0140)
+
+The kind maps directly onto the boxing in `value/Values` — `Integer`/`Long` against `Double`; the
+kind is the box.
+
+## [The integer range (spec v0.13.0, widened in v0.33.0)](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#the-integer-range-spec-v0130-widened-in-v0330)
+
+**0.42.0.** `Values.MAX_INTEGER`, `fitsInteger` and `integer(long)` — an integer is boxed as an
+`Integer` within 32 bits, as before, and as a `Long` beyond; a value that was a `Double` past 32
+bits, such as `MILTIME()`, now reaches a host as a `Long`. `Interpreter.parseIntLiteral` and
+`numeric` (`Math.multiplyExact`, then the range check); `Builtins.intResult` for
+FLOOR/CEIL/ROUND/TRUNC without digits. A host's `Long` gets its box in `Values.deepCopy` — on
+external results, the v1 façade's raw builtin results and injected properties — and one beyond the
+range becomes the nearest `Double`, as `Values.fromLong` does for file sizes and times. Fixtures
+107–110, 115, 157.
+
+## [Debug Statement](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#debug-statement)
+
+**0.22.0, 0.23.0.** This runtime's CLI REPL — including `:run`/`:debug` and
+`propertee2 -i script.tee` — is a host debug mode: `debug` opens a pdb-style `debug>` prompt that
+evaluates in the paused scope (`:c` continues, `:q` aborts the run keeping the session; 0.23.0 adds
+stepping `:n`/`:s`/`:r`, the `:w` call stack, and line breakpoints `:b [line]` / `:bd`, settable
+at both prompts). Hosts get the same via the `DebugHandler`/`DebugFrame` API
+(`Engine.Session.setDebugHandler`, `debugBreakpoints()`; since 0.26.0 also on the v1-compat façade
+— `ProperTeeInterpreter.setDebugHandler`/`debugBreakpoints()` — so a façade host like TeeBox can
+debug-rerun a script). Plain script mode stays a no-op.
+
+- Since 0.28.0/spec v0.22.0, breaks also fire inside `multi` workers. The frame exposes the
+  logical thread id/name; stepping remains on the worker that armed it. The monitor watchdog is
+  deliberately excluded: `debug` in a monitor body remains a no-op.
+- Since 0.29.0 a STEP stop also auto-displays the function returns the step crossed
+  (`DebugFrame.returns()` — the REPL echoes `f returned <value>`, DAP lists `(return) f`
+  pseudo-variables in Locals); a host API only, no language change.
+- Since 0.31.0 the REPL re-runs a loaded script with `:run [file]`, restarts it paused at the
+  first statement with `:debug [file]` (`Engine.Session.eval(source, pauseAtEntry)`), and prints it
+  with line numbers via `:list [file]`; a re-run re-resolves the script's imports against their
+  current stored content with fresh module globals.
+- Since 0.34.0 `:load <file>` only loads: it reads and syntax-checks the script and makes it the
+  default for `:run`/`:debug`/`:list` without running it, so breakpoints can be set before the
+  first run. `propertee2 -i script.tee` still runs the script first, like `python -i`.
+
+## [Recursion](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#recursion)
+
+**0.47.0.** This runtime lets script function calls nest 64 deep. The call that would be the 65th
+is a runtime error at that call — `Function calls exceeded maximum depth (64). Check for a function
+that calls itself without end.` — and it fails the run, or the thread inside `multi`, like any
+other runtime error. The count goes on into an imported function and into a `multi` worker, which
+starts at the depth of its block. Calls to built-in and host functions do not count. The spec
+leaves the depth to the runtime: a script should not rely on a particular one.
+
+## [Name Resolution](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#name-resolution)
+
+Registering an external under an interpreter-dispatched name is refused by
+`Engine.requireReplaceableName`, enforced in `Engine.register*`,
+`Interpreter.addRawBuiltin`/`addBlockingExternal`, and the v1 façade's `BuiltinFunctions.register*`.
+The full dispatch order is ignored functions → script functions →
+`PRINT`/`PRINTF`/`SLEEP`/`FAIL`/`UNWRAP`/`STOP_THREAD`/`KILL_THREAD` → host externals → builtin
+catalog.
+
+## [Reserved Function Names](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#reserved-function-names)
+
+Enforced in `Interpreter.defineFunction`, before registration, with the definition's line:col.
+
+## [Concurrency Limit (`limit`)](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#concurrency-limit-limit)
+
+Admission happens on the scheduler baton at the finishing worker's completion point
+(`Interpreter.runThreads`), so the interleaving is deterministic and the host `abort()` (0.16.0)
+unwinds never-admitted workers through the same chain — every announced worker reaches a terminal
+thread-observer state.
+
+## [Monitor Clause](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#monitor-clause)
+
+- The watchdog is literally a fiber — `Interpreter.runThreads` spawns it like a worker, looping
+  `coop.sleep(interval)` → body.
+- The guaranteed final iteration runs when the in-flight sleep expires.
+- A monitor body may suspend — `SLEEP` and blocking calls are legal there — while workers keep
+  completing.
+
+## [Stopping a Thread](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#stopping-a-thread)
+
+**0.51.0.** Each worker has a `MultiRun.Slot`; `STOP_THREAD`/`KILL_THREAD` are dispatched by the
+interpreter (`doStopThread`). A stop is a per-fiber request on the scheduler
+(`Scheduler.requestStop`): the fiber throws `ThreadStop` — an `Error`, as `AbortError` is — at the
+abort's stop points and also right after it is handed the baton at a statement boundary, and the
+thread's function call (`callUserInContext`, the worker's first script call) runs the `on stop`
+block before its frame is popped. A SHELL command is ended through `Builtins.Interrupts`: the
+scheduler runs the kill on a thread of its own, and the CLI's `SimpleTaskRunner` kills the
+command's process tree. A host listener sees the thread end as `ThreadState.STOPPED`
+(`onThreadCompleted`); `Interpreter.ThreadObserver.stopped` defaults to `error` for an observer
+that does not know the state. A host stops one worker with `ProperTeeInterpreter.stopThread(id,
+kill)` (`Interpreter.stopThread`): the request is carried out on the baton by a short-lived fiber
+(`Scheduler.runOnBaton`), so it reaches a run whose threads all wait at once.
+
+## [SLEEP](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#sleep)
+
+**Fully cooperative.** `SLEEP` — and host I/O / external functions — is cooperative **wherever it
+appears**: as a statement, inside an `if`/`loop`/function body, **and mid-expression**
+(`x = worker()`, `a + worker()`, an `if`/`loop` condition, a loop iterable, a function argument).
+The Java call stack is the continuation, so the fiber suspends in place and other `multi` workers
+and `monitor` ticks keep advancing during the wait; loops also yield between iterations. There is
+**no eager fallback and no statement replay** — side effects before a blocking/async call in the
+same statement run **exactly once**.
+
+(The frozen Java 7/8 `propertee-java` v1 had eager seams here — expression-position `SLEEP` fell
+back to a blocking `Thread.sleep`, and async statement-replay ran leading side effects twice. This
+Java 25 virtual-thread runtime resolves them; see
+[`java25-vthread-runtime-design-ko.md`](java25-vthread-runtime-design-ko.md).)
+
+## [Blocking and Suspension](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#blocking-and-suspension)
+
+All of these route through the same `Coop.blocking` contract — release the baton → block
+off-baton → re-acquire ([design](java25-vthread-runtime-design-ko.md) §3.1).
+
+## [Formatted output](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#formatted-output)
+
+`Builtins.format` is the catalog's `FORMAT` and, under its own name, `PRINTF`'s text; `PRINTF`
+itself is `Interpreter.doPrintf`, beside `doPrint`, writing to the same output sink — the façade's
+stdout `PrintFunction`, so TeeBox collects it as run stdout. Fixtures 148–150.
+
+## [Number patterns](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#number-patterns)
+
+`Builtins.NumberPattern` parses a pattern and `Builtins.shape` writes the number with
+`value/DecimalDigits` — `scaled(2)` for `%`, then the `round` and `fixed` that `ROUND` with
+`digits` uses. Fixtures 152 and 154.
+
+## [Aligning text](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#aligning-text)
+
+`Builtins.align`; the columns come from `value/DisplayWidth`, whose two tables — 370 zero-width
+and 123 double-width ranges — the JavaScript runtime holds verbatim. Fixtures 153–154.
+
+## [Rounding to digits](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#rounding-to-digits)
+
+`Builtins.rounding`; `value/DecimalDigits` takes the shortest digits from `Double.toString` — the
+digits `TeeFormat` displays — rounds that digit string, and reads the result back with
+`Double.parseDouble`, so the decimal-to-double step is the platform's correctly rounded
+conversion, as in the JavaScript runtime. Fixtures 145–147.
+
+## [Numeric text](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#numeric-text)
+
+`Builtins.toNumber` matches the trimmed text against `DECIMAL_NUMERAL` first, so the `1f`,
+`0x1p3`, `NaN`, and `Infinity` forms that `Double.parseDouble` reads and the non-ASCII digits that
+`Long.parseLong` reads never reach them. Fixtures 136–137.
+
+## [Regular expressions](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#regular-expressions)
+
+`Builtins.matchObject` builds the match object — `position` is `Matcher.start() + 1`, `named`
+follows `Matcher.namedGroups()` sorted by group number — and `REGEX_FIND_ALL` repeats
+`Matcher.find()`. Fixtures 141–144.
+
+## [Array Functions](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#array-functions)
+
+`CONTAINS` on an array is the same built-in as on a string (`Builtins.CONTAINS`), dispatched on the
+first argument's type; membership is `Values.valuesEqual`. Fixture 116.
+
+## [Numbers and JSON](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#numbers-and-json)
+
+`TeeFormat.json` throws `NotJsonException` at the first number that is not finite and
+`TeeFormat.firstNonFinite` gives its place; `Builtins.json` turns the two into the error. Hosts
+that serialize a value themselves can call `firstNonFinite` first, as the CLI's `--result-only`
+does: a result holding one goes to stderr — `propertee2: the result contains NaN at result.list.2,
+which JSON cannot represent` — with exit code 1. Fixtures 155–156.
+
+## [Going through a file line by line](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#going-through-a-file-line-by-line)
+
+**0.35.0.** The array is `value/LazyLines`. A loop streams it through `Interpreter.streamLoop` in
+64 KB chunks (`value/LineReader`), opening and closing the file per chunk through
+`PlatformProvider.readAt`, so nothing stays open across a statement switch, a `SLEEP` or a
+debugger pause. Every read goes through `Interpreter.ioGate`, which releases the baton
+(`Coop.blocking`) on a running fiber outside a debugger pause and reads in place otherwise (a host
+thread, code already off the baton, the all-stop pause). A whole-use load and a `LEN` are one
+blocking unit each; a snapshot value shared by `multi` workers is loaded once under its own
+monitor. Host boundaries — the top-level `return`, `Engine.Outcome.result()`, external function
+arguments, `TypeChecker.deepCopy` — read the array in full (`Values.materialize`). The limits are
+`Engine.setFileLinesLimits` / the façade's `setFileLinesLimits`; the change detection also counts
+this run's own `WRITE_FILE`/`WRITE_LINES`/`WRITE_JSON_FILE`/`DELETE_FILE` per path
+(`Builtins.noteRewrite`), which no size or timestamp could reveal.
+
+## [Listing a directory](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#listing-a-directory)
+
+**0.36.0, 0.37.0.** Both default providers list through `host/DirListing`: one `readAttributes`
+per entry for `LIST_DIR` (on failure a `NOFOLLOW_LINKS` read tells a link that cannot be followed
+from a real failure), and one `NOFOLLOW_LINKS` read (an `lstat`) per entry for `LIST_DIR_NAMES`,
+which never touches what a link points to (0.37.0; 0.36.0 read no entry and gave the names alone).
+The glob is Java's `FileSystem.getPathMatcher("glob:...")` syntax, applied by the
+`DirectoryStream`. The v1 façade's `platform.DefaultPlatformProvider` (TeeBox) lists the same way;
+before 0.36.0 it listed a link that cannot be followed as an empty `"file"`, a directory with its
+on-disk size, and an unreadable directory as empty. Without a pattern `LIST_DIR` still calls a
+provider's one-argument `listDir`; the pattern and `LIST_DIR_NAMES` calls are default methods on
+both `PlatformProvider` interfaces, so an existing provider gets them from its own listing.
+`listDirNames` returns entries since 0.37.0 (`List<String>` in 0.36.0) — by default those of
+`listDir(path, pattern)`, whose links are followed.
+
+## [Shell](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#shell)
+
+**0.48.0.** Started with `--show-shell`, the `propertee2` CLI also writes a command's output to
+stderr while the command runs, line by line; what `SHELL` returns is the same. TeeBox shows a
+task's output on the run page.
+
+## [Genuine Results, `FAIL`, and `UNWRAP`](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#genuine-results-fail-and-unwrap)
+
+The brand is `value/TeeResult`, a `LinkedHashMap` subclass — hosts embedding the engine can
+`instanceof`-check values they receive.
+
+## [Async External Functions](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#async-external-functions)
+
+In this runtime an external call **releases the baton** (it runs through `Coop.blocking`), so
+blocking I/O — database queries, HTTP requests, file reads — does not freeze other ProperTee
+threads. Register with `registerExternal()` (the default, baton-safe); `registerExternalAsync()` is
+a kept-for-familiarity alias, and `registerPure()` opts a guaranteed non-blocking function back
+onto the baton for speed. Arguments and the return value are deep-copied, so a host function may
+mutate either without affecting script state.
+
+```java
+// Java host — register on the Engine. Return a value (wrapped into Result.ok) or throw
+// (wrapped into Result.error). registerExternal runs through Coop.blocking, so blocking is fine.
+engine.registerExternal("DB_QUERY", args -> database.execute((String) args.get(0)));
+```
+
+From the script side, an external call looks identical to a builtin:
+
+```
+// the script doesn't know (or care) whether GET_BALANCE is pure or blocking
+res = GET_BALANCE("alice")
+if res.ok == true then
+    PRINT("Balance:", res.value)
+end
+```
+
+- A blocking external **releases the baton**: the calling fiber suspends, other `multi` workers
+  and `monitor` ticks keep advancing, and the call resumes in place (the Java call stack is the
+  continuation — no statement replay, so leading side effects run once). Outside a `multi` block
+  there are simply no other fibers to run.
+- Results use the Result pattern: `{ok: true, value: ...}` on success,
+  `{ok: false, value: "error message"}` on failure. A thrown exception is wrapped as
+  `Result.error(message)`.
+- The frozen Java 7/8 v1 forbade async calls inside `monitor` bodies and more than one async call
+  per statement (a consequence of its statement-replay scheme). This runtime has neither
+  restriction.
+- `Engine.registerExternalAsync` takes no timeout: a host wraps its own timeout and returns
+  `Result.error` or throws.
+
+## [Host Environment Restrictions](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#host-environment-restrictions)
+
+```java
+// Java host (propertee2-java)
+engine.setHiddenKeywords(java.util.Set.of("multi", "loop"));
+engine.setIgnoredFunctions(java.util.Set.of("SHELL"));
+```
+
+- Load-time rejection: `Engine.run` gates on `Validator.firstViolation` before the Coop scheduler
+  starts, only when restrictions are configured; the v1-compat façade exposes no hiding, so it is
+  unaffected.
+- `Engine.validate(source)`, the host API that returns every violation, is `interp/Validator`,
+  added in 0.9.0; syntax errors throw `Parsing.SyntaxException` as usual.
+
+## [`on error`](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#on-error)
+
+**0.46.0.** A failed run throws its `TeeError` as before; when the handler ran, `TeeError.handler()`
+is set — a `HandlerOutcome` with `kind()` `RETURNED`, `FAILED` or `STOPPED`, the returned `value()`
+and the handler's `error()` — and the error was already reported, through
+`Engine.setFailureReporter`/`Interpreter.setFailureReporter`, else as `Runtime error: <report>` on
+the error sink, so a host that prints errors skips one whose `handler()` is set. `column()` counts
+from 1 and `col()` keeps ANTLR's count from 0. A stop asked for before the error throws
+`AbortError` instead. The v1-compat façade carries how the handler ended on
+`ProperTeeError.handlerEnd()` (`RETURNED`, `FAILED` or `STOPPED`; `null` when none ran, as
+`handled()` says), its value on `handlerResult()` and the error that ended it on `handlerError()`,
+and applies the load-time checks (`LoadChecks`) before the first statement; `ProperTeeAborted`
+still means stopped. A host builtin's exception (`addRawBuiltin`, the façade's custom builtins) is
+a runtime error at its call, so the handler sees it.
+
+## [Number display (spec v0.14.0)](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#number-display-spec-v0140)
+
+`TeeFormat.formatDouble` reformats JDK `Double.toString` digits into the ECMA layout.
+
+## Spec versions and releases
+
+The release that first implemented each spec version (the details are in
+[`CHANGELOG.md`](../CHANGELOG.md)):
+
+| Spec | propertee2-java |
+| --- | --- |
+| v0.39.0 | 0.51.0 |
+| v0.38.0 | 0.50.0 |
+| v0.37.0 | 0.46.0 |
+| v0.36.0 | 0.45.0 |
+| v0.35.0 | 0.44.0 |
+| v0.34.0 | 0.43.0 |
+| v0.33.0 | 0.42.0 |
+| v0.32.0 | 0.41.0 |
+| v0.31.0 | 0.40.0 |
+| v0.30.0 | 0.39.0 |
+| v0.29.0 | 0.38.0 |
+| v0.28.0 | 0.37.0 |
+| v0.27.0 | 0.36.0 |
+| v0.26.0 | 0.35.0 |
+| v0.25.0 | 0.33.0 |
+| v0.24.0 | 0.32.0 |
+| v0.23.0 | 0.30.0 |
+| v0.22.0 | 0.28.0 |
+| v0.21.0 | 0.27.0 |
+| v0.20.0 | 0.25.0 |
+| v0.19.0 | 0.21.0 |
+| v0.18.0 | 0.20.0 |
+| v0.17.0 | 0.17.0 |
+| v0.16.0 | 0.14.0 |
+| v0.15.0 | 0.12.0 |
+| v0.14.0 | 0.11.0 |
+| v0.13.0 | 0.10.0 |
+| v0.12.0 | 0.8.0 |
+| v0.11.0 | 0.7.0 |
+| v0.10.0 | 0.6.0 |
+| v0.9.0 | 0.5.0 |
+| v0.8.0 | 0.4.0 |
+| v0.7.0 | 0.3.0 |
+| v0.6.0 and before (the v1 contract) | 0.1.0; the HTTP built-ins from 0.2.0 (`PlatformProvider.httpRequest`) |
+
+What the copy's changelog recorded about this runtime:
+
+- **v0.26.0** — fixtures 138–139.
+- **v0.19.0** — fixtures 126–129, and `MultiLimitTest`/`FacadeTest` for the corners: the cap is a
+  host-side concurrency counter, the limit is evaluated before the snapshot, an error releases its
+  slot, and the abort chain.
+- **v0.18.0** — fixtures 124–125, and `FileIoErrorTest` for the BOM, missing-file and parse-error
+  corners.
+- **v0.17.0** — fixtures 122–123.
+- **v0.16.0** — this runtime's fiber loop already slept between iterations, so the spec came to
+  describe the implementation. Its snapshot had drifted to after the setup phase (a setup-phase
+  `::` write was visible to the workers); 0.14.0 took it at `multi` entry again
+  (`Interpreter.execMulti`, fixture 121). Fixture 32 rewritten, 117–121 added.
+- **v0.15.0** — fixture 116.
+- **v0.14.0** — nominal typing already held (the `Integer`/`Double` box), so no identity code
+  changed; `SUM` over integers got a widened accumulator (`Builtins.SUM`); `TeeFormat.formatDouble`
+  was rewritten for the ECMA display; `Engine.run` gained the pre-run gate
+  (`Validator.firstViolation`). Fixture 111 rewritten, 112–115 added.
+- **v0.13.0** — this runtime used to wrap or clamp integers silently, and an oversized literal even
+  escaped as a raw `NumberFormatException`; a blocked function reached through a `thread` spawn
+  already failed only that worker (fixture 111). Fixtures 107–111.
+- **v0.12.0** — fixture 104 retired with the shadowing premise, 75's helper renamed, 105 and 106
+  added. A stub for a built-in is a host external (`Engine.registerExternal`) or a lowercase
+  wrapper.
+- **v0.11.0** — this runtime already resolved script functions first, so nothing changed here
+  (fixture 104 pinned it).
+- **v0.10.0** — names resolved in the order ignored functions → script functions →
+  `PRINT`/`SLEEP`/`FAIL`/`UNWRAP` → host externals → builtin catalog, so script functions shadowed
+  all five and host externals only `OK`/`ERR`/`IS_RESULT`.
+- Before spec v0.7.0 the copy's changelog followed the release numbers of propertee-java (v1),
+  v0.7.0 to v1.0.0, rather than the spec's.

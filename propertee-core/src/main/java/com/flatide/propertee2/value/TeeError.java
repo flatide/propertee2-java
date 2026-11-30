@@ -7,7 +7,7 @@ package com.flatide.propertee2.value;
  *
  * <p>The error MESSAGE STRING must match v1 byte-for-byte — the error fixtures
  * (e.g. {@code 24_error_undefined_var.expected}) assert on it. See the error table
- * in {@code docs/LANGUAGE.md} (§Runtime Errors) and {@code value-model-and-builtins.md} §9.
+ * in the spec, ProperTee {@code LANGUAGE.md} §Runtime Errors, and {@code value-model-and-builtins.md} §9.
  */
 public final class TeeError extends RuntimeException {
     private final int line;
