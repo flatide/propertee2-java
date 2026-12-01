@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **The end of a thread's function is a stop point** (spec v0.40.0, stated after the release).
+  A stop asked for before the function ends — by the thread itself, in its last statement or in
+  its `return` — was lost: `return STOP_THREAD("me", "giving up")`, `otherwise return
+  STOP_THREAD(...)`, a `return` inside an `if` after the call, or a called function returning
+  `STOP_THREAD(...)` ended `"done"` with `ok` true, no reason and no `onstop` block, and
+  `thread a: STOP_THREAD("a")` ended `"done"`. Now the thread ends stopped: what the function
+  returned is dropped, and with `STOP_THREAD` its `onstop` block runs in the scope the `return`
+  left (`Scheduler.stopPoint()`, called at the end of the thread function's call and after a
+  built-in thread function). Stops from other threads, the monitor or the host were never lost:
+  the thread checks them when it is handed the baton. The end of an `onstop` block is a stop point
+  too: a block that asks for its own `KILL_THREAD` in its `return` — `return [KILL_THREAD("me"),
+  5]` — left `[ {}, 5 ]` as the entry's value; now what it returned is dropped and the entry holds
+  the STOP's message. An error in the statement that asked for the stop still ends the thread in
+  that error. Fixture `191_stop_thread_at_return` (185 in all).
 - **Tests:** fixture `190_stop_thread_reason` also pins that a `KILL_THREAD` ending a running
   `onstop` block, with a reason of its own, and an error in the block both leave the entry the
   message of the `STOP_THREAD` the block ran for — what 0.52.0 already does, and what the spec

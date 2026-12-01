@@ -128,7 +128,9 @@ public final class Fixtures {
             // other than `error` after `on`) was removed, as that is now a syntax error
             "189_handler_names",
             // spec v0.40.0: STOP_THREAD/KILL_THREAD take a key or an array of keys, and a reason
-            "190_stop_thread_reason");
+            "190_stop_thread_reason",
+            // spec v0.40.0: the end of a thread's function is a stop point
+            "191_stop_thread_at_return");
 
     /** Load a fixture's source ({@code <name>.tee}) from the test classpath. */
     public static String source(String name) {

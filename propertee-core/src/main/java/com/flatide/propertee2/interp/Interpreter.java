@@ -655,6 +655,7 @@ public final class Interpreter {
                     // first statement — a SLEEP, a SHELL — would run in full first.
                     s.checkpoint();
                     Object r = invokeNamed(p.funcName(), p.args(), p.call());
+                    s.stopPoint();            // a built-in as the thread's function: `thread a: STOP_THREAD("a")`
                     collection.put(p.key(), Result.ok(r));
                     if (threadObserver != null) threadObserver.completed(tid, r);
                 } catch (DebugQuit e) {
@@ -1789,10 +1790,16 @@ public final class Interpreter {
         ec().depth++;
         Object result;
         try {
-            execBlock(fn.body());
-            result = Values.emptyObject();        // no explicit return -> {}
-        } catch (Signals.Return r) {
-            result = r.value;
+            try {
+                execBlock(fn.body());
+                result = Values.emptyObject();        // no explicit return -> {}
+            } catch (Signals.Return r) {
+                result = r.value;
+            }
+            // The end of a thread's function is a stop point (spec v0.40.0): a stop the thread
+            // asked for in its last statement or in its `return` ends it as stopped, with its
+            // `onstop` block in the scope the return left, and what it returned is dropped.
+            if (threadFunction) coop.scheduler().stopPoint();
         } catch (ThreadStop stop) {
             if (threadFunction) runOnStop(fn, stop, slot);   // before the finally: the frame is still there
             throw stop;
@@ -1820,9 +1827,14 @@ public final class Interpreter {
             bindLocal(fn.onStop().name.getText(), info);
         }
         try {
-            execBlock(fn.onStop().block());
-        } catch (Signals.Return r) {
-            slot.stopValue = r.value;
+            try {
+                execBlock(fn.onStop().block());
+            } catch (Signals.Return r) {
+                slot.stopValue = r.value;
+            }
+            // The block's end is a stop point too: a KILL_THREAD it asked for itself, in its last
+            // statement or its `return`, ends it as killed, and what it returned is dropped.
+            coop.scheduler().stopPoint();
         } catch (Signals.Break | Signals.Continue b) {
             // unreachable: a break or continue without a loop in the block is refused at load
         } catch (ThreadStop killed) {

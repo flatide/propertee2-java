@@ -1,6 +1,6 @@
 # Conformance 테스트 목록 — v1 의미 동치 기준
 
-출처는 `propertee-java`(v1.0.0)의 84개 fixture이며 이후 스펙 배치마다 fixture를 추가했다. 현재 authoritative 목록은 `conformance/Fixtures.java`의 **184쌍**이다(spec v0.40.0에서 170을 빼고 189·190을 더했다). v0.7.0 이후로는 "v1 의미 동치"가 아니라 "**현행 스펙 동치**"가 기준이다(의도적 divergence). 과거 배치별 상세는 아래 절을 따른다.
+출처는 `propertee-java`(v1.0.0)의 84개 fixture이며 이후 스펙 배치마다 fixture를 추가했다. 현재 authoritative 목록은 `conformance/Fixtures.java`의 **185쌍**이다(spec v0.40.0에서 170을 빼고 189-191을 더했다). v0.7.0 이후로는 "v1 의미 동치"가 아니라 "**현행 스펙 동치**"가 기준이다(의도적 divergence). 과거 배치별 상세는 아래 절을 따른다.
 
 ## 동치 정책
 
@@ -299,6 +299,7 @@ Java 쪽 문구와 위치는 `value/JsonParserTest`가 검사하고, 무작위�
 | fixture | 검증 내용 |
 |---|---|
 | `190_stop_thread_reason` | 키 배열 하나로 여러 스레드를 멈춤(실행 중·중첩 블록에서 기다리는 중·`limit` 아래 기다리는 중); 이유가 `onstop` 이름의 `message`이고, 블록이 값을 돌려주지 않은 항목(블록 없는 함수, 시작 전에 멈춘 스레드, kill된 스레드)의 값이며, 중첩 블록의 워커에도 그대로 전해짐; 문자열이 아닌 이유(`404`)는 `PRINT`가 쓰는 대로; `otherwise`의 `err.message`가 그 이유; 실행 중인 `onstop` 블록을 다른 이유의 `KILL_THREAD`가 끝내도, 블록 안의 에러로 끝나도 항목 값은 블록이 실행되던 `STOP_THREAD`의 메시지 |
+| `191_stop_thread_at_return` | 스레드 함수가 끝나는 곳도 멈춤 지점: 마지막 문장이나 `return`에서 스스로 요청한 멈춤(`return STOP_THREAD(...)`, `otherwise return STOP_THREAD(...)`, `if` 안의 `return`, 부른 함수가 돌려준 `STOP_THREAD`, `return KILL_THREAD(...)`)이 `stopped`로 끝나고 돌려준 값은 버려짐; `onstop` 블록은 `return`이 남긴 scope에서 실행; 내장 함수를 스레드 함수로 띄운 `thread a: STOP_THREAD("a", ...)`도 같음; `onstop` 블록이 끝나는 곳도 멈춤 지점이라 블록이 `return [KILL_THREAD(...), 5]`로 스스로 KILL하면 돌려준 값은 버려지고 STOP의 메시지가 남음; 멈춤을 요청한 문장에서 이어서 난 에러(`[STOP_THREAD(...), 1 / 0]`)는 그 에러로 끝남 |
 | `189_handler_names` | `onerror 이름`이 에러(`message`·`line`)를 받고 핸들러가 부른 함수에 넘길 수 있음; 런타임은 `_ERROR`를 설정하지 않음(스크립트의 변수 그대로); `on`·`error`·`stop`·`config.on`은 평범한 이름; `onstop 이름`의 `message`는 `Stopped by the monitor`; 이름 없는 `onstop`도 실행됨 |
 
 `170_error_on_error_name`(`on` 뒤의 다른 단어)은 삭제했다: 이제 파서의 문법 에러이고, `OnErrorTest.theTwoWordFormsAreSyntaxErrors`가 `on error do`·`on stop do`·`on test do`를 본다. 다른 fixture는 표기만 바뀌었다 — `on error do` → `onerror e do`(`_ERROR` → `e`), `on stop do` → `onstop do` — 그리고 기대 출력이 바뀐 것은 메시지(168·169·187·188: `'onerror'`·`'onstop'`)와 이름으로 받은 멈춘 이유(181·184)다. 여러 키를 따로 넘기던 호출(181·182·183·186)은 키 배열이 되었고, 멈춘 항목의 값이 `{}` 대신 멈춤의 메시지가 되어 181·182·183·185의 기대 출력이 바뀌었으며, 186은 빈 배열·배열 안의 잘못된 키·세 번째 인자 에러를 더 본다.

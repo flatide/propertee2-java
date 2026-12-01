@@ -159,6 +159,16 @@ public final class Scheduler {
         return () -> me.interrupter = null;
     }
 
+    /**
+     * A stop point the interpreter places itself: the end of a thread's function (spec v0.40.0). A
+     * stop asked for before it — the thread's own STOP_THREAD in its last statement or in a
+     * {@code return} — is thrown here instead of being lost when the function returns.
+     */
+    public void stopPoint() {
+        Fiber me = self();
+        if (me != null) pollStop(me);
+    }
+
     private static void pollStop(Fiber me) {
         int kind = me.stopRequest;
         if (kind > me.stopHandled) {

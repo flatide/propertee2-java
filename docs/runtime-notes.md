@@ -289,7 +289,15 @@ accepted stop left (`Stopped by thread 'k'`, `Stopped by the monitor`, `Stopped 
 `Stopped because thread 'k' was stopped` for a stop passed down to a nested block).
 `doStopThread` takes one key or a `List` of keys and an optional reason (`TeeFormat.display`, as
 `FAIL` coerces); a reason is passed down to nested blocks as it is. `stoppedValue` gives a stopped
-entry what the block returned unless that is an empty map, else the stop's message. `LoadChecks`
+entry what the block returned unless that is an empty map, else the stop's message. The end of a
+thread's function is a stop point: `callUserInContext` calls `Scheduler.stopPoint()` after the
+thread function's body or `return`, before the frame is popped, so a self-stop in the last
+statement or the `return` runs the `onstop` block there and drops the return value; the worker
+wrapper calls it again after `invokeNamed`, for a built-in as the thread's function. `runOnStop`
+calls it after the block's body or `return` as well, so a `KILL_THREAD` the block asks for itself
+drops what the block returned and the entry keeps the stop's message. An error in the statement
+that asked for the stop is thrown before any of these points, so the thread ends in that error.
+`LoadChecks`
 keeps only the placement rules; the two-word forms are syntax errors
 (`Parsing.SyntaxException`).
 
