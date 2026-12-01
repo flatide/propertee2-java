@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.52.1
+
+**A thread's own stop is no longer lost when its function returns** (spec v0.40.0, a rule stated
+after 0.52.0 — no new spec version; 185 conformance fixtures, `191_stop_thread_at_return` new).
+Found while porting 0.52.0 to Rust.
 
 - **The end of a thread's function is a stop point** (spec v0.40.0, stated after the release).
   A stop asked for before the function ends — by the thread itself, in its last statement or in
