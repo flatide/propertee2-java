@@ -239,8 +239,8 @@ public final class Interpreter {
      * and user functions accumulate across calls. Statement semantics are identical to {@link #run};
      * the only addition is the return value, for the host to echo: the value of a trailing bare
      * expression statement, or of a top-level {@code return} — Java {@code null} when the snippet
-     * ends in neither (the ProperTee {@code null} value is {@link com.flatide.propertee2.value.JsonNull#NULL},
-     * so {@code null} is a safe "nothing to echo" sentinel).
+     * ends in neither (the ProperTee {@code null} is {@link com.flatide.propertee2.value.JsonNull#NULL},
+     * so Java {@code null} is a safe "nothing to echo" sentinel).
      */
     public Object runSnippet(RootContext root) {
         return runSnippet(root, false);
@@ -928,8 +928,7 @@ public final class Interpreter {
     /** {@code 'otherwise' needs a Result, but TO_NUMBER() gave a number} — named after what was on the left. */
     private static String needsResult(ExpressionContext left, Object value) {
         String type = Values.typeName(value);
-        String what = value instanceof JsonNull ? "null"
-                : (type.startsWith("a") || type.startsWith("o") ? "an " : "a ") + type;
+        String what = (type.startsWith("a") || type.startsWith("o") ? "an " : "a ") + type;
         String source = "the value on its left is " + what;
         if (left instanceof AtomExprContext a) {
             if (a.atom() instanceof FuncAtomContext f) source = f.functionCall().funcName.getText() + "() gave " + what;
@@ -1369,10 +1368,35 @@ public final class Interpreter {
                 noteSet(g.ID().getText(), c.globalsView);
             }
             case PropLValueContext p -> {
-                Object container = resolveContainer(p.lvalue());
-                setMember(container, p.access(), value, p);
+                Held held = new Held();
+                Object container = resolveContainer(p.lvalue(), held);
+                if (container instanceof JsonNull) {
+                    // null is the empty object, and it cannot hold the member itself: the place that
+                    // held it gets an ordinary object with the member (spec v0.41.0).
+                    Map<String, Object> made = Values.emptyObject();
+                    made.put(objectKey(p.access()), Values.deepCopy(value));
+                    held.put(made);
+                } else {
+                    setMember(container, p.access(), value, p);
+                }
             }
             default -> throw err("unsupported assignment target", lv);
+        }
+    }
+
+    /** Where the container of a member assignment is held: a scope or an object and a name, or an array and a position. */
+    private static final class Held {
+        private Map<String, Object> map;
+        private String key;
+        private List<Object> list;
+        private int index;
+
+        void in(Map<String, Object> map, String key) { this.map = map; this.key = key; }
+        void in(List<Object> list, int index) { this.list = list; this.index = index; }
+
+        void put(Object value) {
+            if (map != null) map.put(key, value);
+            else list.set(index, value);
         }
     }
 
@@ -1382,31 +1406,36 @@ public final class Interpreter {
         return lv;
     }
 
-    /** The ACTUAL (non-copied) container an lvalue refers to, so nested mutation persists. */
-    private Object resolveContainer(LvalueContext lv) {
+    /**
+     * The ACTUAL (non-copied) container an lvalue refers to, so nested mutation persists.
+     * {@code held}, when given, is told where that container is held.
+     */
+    private Object resolveContainer(LvalueContext lv, Held held) {
         return switch (lv) {
-            case VarLValueContext v -> varActual(v.ID().getText(), v);
-            case GlobalVarLValueContext g -> globalActual(g.ID().getText(), g);
-            case PropLValueContext p -> readMember(resolveContainer(p.lvalue()), p.access(), p);
+            case VarLValueContext v -> varActual(v.ID().getText(), v, held);
+            case GlobalVarLValueContext g -> globalActual(g.ID().getText(), g, held);
+            case PropLValueContext p -> readMember(resolveContainer(p.lvalue(), null), p.access(), p, held);
             default -> throw err("unsupported assignment target", lv);
         };
     }
 
-    private Object varActual(String name, ParserRuleContext ctx) {
+    private Object varActual(String name, ParserRuleContext ctx, Held held) {
         ExecContext c = ec();
         if (!c.frames.isEmpty()) {
             Map<String, Object> frame = frameContaining(name);
-            if (frame != null) return frame.get(name);
+            if (frame != null) {
+                if (held != null) held.in(frame, name);
+                return frame.get(name);
+            }
             throw err("Variable '" + name + "' is not defined in local scope. Use ::" + name
                     + " to access the global variable.", ctx);
         }
-        if (c.globalsView.containsKey(name)) return c.globalsView.get(name);
-        if (builtinProps.containsKey(name)) return promoteProp(name);
-        throw err("Variable '" + name + "' is not defined", ctx);
+        return globalActual(name, ctx, held);
     }
 
-    private Object globalActual(String name, ParserRuleContext ctx) {
+    private Object globalActual(String name, ParserRuleContext ctx, Held held) {
         ExecContext c = ec();
+        if (held != null) held.in(c.globalsView, name);          // a promoted property is held there too
         if (c.globalsView.containsKey(name)) return c.globalsView.get(name);
         if (builtinProps.containsKey(name)) return promoteProp(name);
         throw err("Variable '" + name + "' is not defined", ctx);
@@ -1473,7 +1502,7 @@ public final class Interpreter {
             case IntegerAtomContext i -> Values.integer(parseIntLiteral(i.INTEGER().getText(), i));
             case StringAtomContext s -> unescape(s.STRING().getText());
             case BooleanAtomContext b -> b.K_TRUE() != null;
-            case NullAtomContext n -> JsonNull.NULL;            // spec v0.8.0 (#4): the null literal
+            case NullAtomContext n -> JsonNull.NULL;            // the empty object, written null (spec v0.41.0)
             case ObjectAtomContext o -> evalObject(o.objectLiteral());
             case ArrayAtomContext ar -> evalArray(ar.arrayLiteral());
             case ParenAtomContext p -> eval(p.expression());
@@ -1960,22 +1989,30 @@ public final class Interpreter {
     // ---- member access (read) ----------------------------------------------
 
     private Object readMember(Object base, AccessContext a, ParserRuleContext memberCtx) {
+        return readMember(base, a, memberCtx, null);
+    }
+
+    /** {@code held}, when given, is told where the member read is held (an object or an array). */
+    private Object readMember(Object base, AccessContext a, ParserRuleContext memberCtx, Held held) {
         try {
-            return readMemberOf(base, a, memberCtx);
+            return readMemberOf(base, a, memberCtx, held);
         } catch (TeeError e) {
             throw at(e, memberCtx);            // reading a FILE_LINES array fails at the access
         }
     }
 
-    private Object readMemberOf(Object base, AccessContext a, ParserRuleContext memberCtx) {
+    @SuppressWarnings("unchecked")
+    private Object readMemberOf(Object base, AccessContext a, ParserRuleContext memberCtx, Held held) {
         if (base instanceof Map<?, ?> map) {
             String key = objectKey(a);
             if (!map.containsKey(key)) throw err("Property '" + key + "' does not exist", memberCtx);
+            if (held != null) held.in((Map<String, Object>) map, key);
             return map.get(key);
         }
         if (base instanceof List<?> list) {
             int idx = arrayIndex(a, memberCtx, "Array");
             if (idx < 1 || idx > list.size()) throw err("Array index out of bounds", memberCtx);
+            if (held != null) held.in((List<Object>) list, idx - 1);
             return list.get(idx - 1);
         }
         if (base instanceof String s) {

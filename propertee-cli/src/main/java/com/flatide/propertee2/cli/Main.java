@@ -4,6 +4,7 @@ import com.flatide.propertee2.Parsing;
 import com.flatide.propertee2.interp.Engine;
 import com.flatide.propertee2.module.ModuleResolutionException;
 import com.flatide.propertee2.task.SimpleTaskRunner;
+import com.flatide.propertee2.value.JsonNull;
 import com.flatide.propertee2.value.JsonParser;
 import com.flatide.propertee2.value.TeeError;
 import com.flatide.propertee2.value.TeeFormat;
@@ -197,7 +198,7 @@ public final class Main {
             fail("-p value is not valid JSON: " + e.getMessage());
             return Map.of();   // unreachable
         }
-        if (!(parsed instanceof Map)) fail("-p value must be a JSON object");
+        if (!(parsed instanceof Map) || parsed instanceof JsonNull) fail("-p value must be a JSON object");
         // a numeral too large to represent is refused, as JSON_PARSE refuses it (spec v0.35.0)
         TeeFormat.NonFinite big = TeeFormat.firstNonFinite(parsed, "props");
         if (big != null) fail("-p value: " + big.path() + " is a number too large to represent");

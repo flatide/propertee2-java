@@ -19,7 +19,8 @@ import java.util.Map;
  *   <li>{@code ArrayList<Object>} — array</li>
  * </ul>
  *
- * There is NO null: absence is {@code {}} (an empty object).
+ * There is NO null: absence is {@code {}} (an empty object), and {@code null} is that empty object
+ * written another way — {@link JsonNull#NULL}, a {@code Map} too (spec v0.41.0).
  */
 public final class Values {
     private Values() {}
@@ -92,8 +93,8 @@ public final class Values {
 
     /**
      * Type name as used in error messages and {@code TYPE_OF} (value-model §2/§9):
-     * number / string / boolean / object / array. Unknown host values fall back to the
-     * Java simple name so a leak is visible rather than silent.
+     * number / string / boolean / object / array — {@code null} is an object (spec v0.41.0).
+     * Unknown host values fall back to the Java simple name so a leak is visible rather than silent.
      */
     public static String typeName(Object v) {
         if (isNumber(v)) return "number";
@@ -101,7 +102,6 @@ public final class Values {
         if (v instanceof Boolean) return "boolean";
         if (v instanceof Map) return "object";
         if (v instanceof List) return "array";
-        if (v instanceof JsonNull) return "null";   // spec v0.8.0 (#4)
         return v == null ? "object" : v.getClass().getSimpleName();
     }
 
@@ -113,10 +113,12 @@ public final class Values {
     /**
      * Copy-on-write deep copy applied at assignment and loop binding (value-model §6;
      * tests 68_cow_semantics, 69_thread_isolation). Numbers/strings/booleans are
-     * immutable and returned as-is; objects/arrays are copied recursively.
+     * immutable and returned as-is; objects/arrays are copied recursively. {@code null} is passed
+     * through, so a copy of it is still written {@code null} (spec v0.41.0).
      */
     @SuppressWarnings("unchecked")
     public static Object deepCopy(Object v) {
+        if (v instanceof JsonNull) return v;
         if (v instanceof Map) {
             Map<String, Object> src = (Map<String, Object>) v;
             // A genuine Result stays genuine across copies (spec v0.10.0 — origin propagation).
@@ -134,7 +136,7 @@ public final class Values {
             return out;
         }
         if (v instanceof Long l) return fromLong(l);   // a host's Long gets its canonical box
-        return v; // Integer, Double, String, Boolean, JsonNull are immutable
+        return v; // Integer, Double, String, Boolean are immutable
     }
 
     /**
@@ -144,6 +146,7 @@ public final class Values {
      */
     @SuppressWarnings("unchecked")
     public static Object materialize(Object v) {
+        if (v instanceof JsonNull) return v;
         if (v instanceof Map) {
             Map<String, Object> src = (Map<String, Object>) v;
             Map<String, Object> out = (v instanceof TeeResult) ? new TeeResult() : new LinkedHashMap<>(src.size());
@@ -163,7 +166,8 @@ public final class Values {
     /**
      * Structural equality for {@code ==} / {@code !=}. Numbers compare by value
      * ({@code 1 == 1.0}); objects and arrays compare deeply; everything else by
-     * {@link Object#equals}. Object comparison is order-insensitive (e.g. {@code {} == {}}).
+     * {@link Object#equals}. Object comparison is order-insensitive (e.g. {@code {} == {}});
+     * {@code null} is an object with no members, so {@code null == {}} (spec v0.41.0).
      */
     @SuppressWarnings("unchecked")
     public static boolean valuesEqual(Object a, Object b) {

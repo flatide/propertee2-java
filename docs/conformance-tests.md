@@ -1,6 +1,6 @@
 # Conformance 테스트 목록 — v1 의미 동치 기준
 
-출처는 `propertee-java`(v1.0.0)의 84개 fixture이며 이후 스펙 배치마다 fixture를 추가했다. 현재 authoritative 목록은 `conformance/Fixtures.java`의 **185쌍**이다(spec v0.40.0에서 170을 빼고 189-191을 더했다). v0.7.0 이후로는 "v1 의미 동치"가 아니라 "**현행 스펙 동치**"가 기준이다(의도적 divergence). 과거 배치별 상세는 아래 절을 따른다.
+출처는 `propertee-java`(v1.0.0)의 84개 fixture이며 이후 스펙 배치마다 fixture를 추가했다. 현재 authoritative 목록은 `conformance/Fixtures.java`의 **189쌍**이다(spec v0.40.0에서 170을 빼고 189-191을, spec v0.41.0에서 192-193을, 0.53.0에서 스펙 변경 없이 194-195를 더했다). v0.7.0 이후로는 "v1 의미 동치"가 아니라 "**현행 스펙 동치**"가 기준이다(의도적 divergence). 과거 배치별 상세는 아래 절을 따른다.
 
 ## 동치 정책
 
@@ -42,14 +42,14 @@ ProperTee 이슈 #1/#2/#5/#6/#7의 breaking 변경을 검증하는 신규 fixtur
 
 ## spec v0.8.0 null 리터럴 (93-96)
 
-ProperTee 이슈 #4(first-class `null`)를 검증하는 신규 fixture. 설계 원칙은 "**no implicit null**" — 언어 자체는 null을 만들지 않고(인자 생략·bare return은 여전히 `{}`), null은 리터럴 또는 JSON/호스트 데이터로만 유입된다:
+ProperTee 이슈 #4(first-class `null`)를 검증하는 신규 fixture. 설계 원칙은 "**no implicit null**" — 언어 자체는 null을 만들지 않고(인자 생략·bare return은 여전히 `{}`), null은 리터럴 또는 JSON/호스트 데이터로만 유입된다. spec v0.41.0부터 `null`은 일곱 번째 타입이 아니라 빈 객체를 달리 적은 것이어서, 아래 네 fixture의 기대 출력이 그에 맞게 바뀌었다(192·193이 새 규칙을 본다):
 
 | fixture | 검증 내용 |
 |---|---|
-| `93_null_literal` | 리터럴·`TYPE_OF`→`"null"`·동등성 행렬(`null==null` true, `null=={}` false)·컨테이너 표시(`[ 1, null, 'a' ]`)·문자열 연결·no-implicit-null(`noop()=={}` true) |
-| `94_json_null_roundtrip` | `JSON_PARSE`↔`JSON_FORMAT` 무손실 왕복(`{"a":null,"b":{},"c":[1,null]}`), null↛{} 정규화 제거 |
-| `95_error_null_condition` | 조건 위치의 null → `Condition requires a boolean value. Got null` (v0.7.0 #1 엄격성 재활용) |
-| `96_error_null_member` | null 멤버 접근 → `Property 'name' does not exist` |
+| `93_null_literal` | 리터럴·`TYPE_OF`→`"object"`·동등성 행렬(`null==null` true, `null=={}` true, `null==0` false)·컨테이너 표시(`[ 1, null, 'a' ]`)·문자열 연결·no-implicit-null(`noop()`은 `{}`로 쓰이고 `null`과 같음) |
+| `94_json_null_roundtrip` | `JSON_PARSE`↔`JSON_FORMAT` 무손실 왕복(`{"a":null,"b":{},"c":[1,null]}`) — 읽어 온 `null`과 `{}`는 같은 값이지만(`a == b` true) 쓰이는 모양은 그대로 |
+| `95_error_null_condition` | 조건 위치의 null → `Condition requires a boolean value. Got object` (`{}`와 같은 메시지; v0.41.0 전에는 `Got null`) |
+| `96_error_null_member` | null에는 멤버가 없어 읽으면 `Property 'name' does not exist` (`{}`와 같음) |
 
 갱신된 기존 fixture: `84_json`(`JSON_PARSE("null")` 결과 비교가 `== {}` → `== null`, expected 불변).
 
@@ -276,7 +276,7 @@ Java 쪽 문구와 위치는 `value/JsonParserTest`가 검사하고, 무작위�
 |---|---|
 | `178_has_key_path` | 여러 키를 중첩된 데이터 안으로 따라감 — 객체 멤버, 배열 위치(1부터; 0·음수·범위 밖은 `false`), 문자열 키가 배열을 만남, 객체에서 정수 키는 그 숫자 이름의 멤버(`2 / 2`도 정수), `null`·`{}`를 담은 멤버는 있음, 숫자·문자열·불리언 안으로는 들어가지 않음(`a.s.1`은 문자인데도 `false`); `obj`가 배열, 변수 키, `and` 가드, Result 객체, 함수와 워커에서 전역 읽기 |
 | `179_get` | genuine Result(`status`·`ok`·`value`)로 모든 종류의 값 — 숫자·문자열·불리언·`null`·`{}`·객체·배열 — 을 돌려줌; 없을 때 메시지는 처음으로 없는 단계의 자리(`b.c.d`, `users.3`, `users."1"`, `"unit price"."3"`); `otherwise`의 값·`continue`·블록(`err.message`); 돌아온 객체·배열을 바꿔도 원본은 그대로; 함수와 워커; `UNWRAP(GET(...), message)`는 실행을 멈춤 |
-| `180_error_get_arguments` | 인자 에러는 데이터와 무관하게 런타임 에러 — 파싱하지 않은 JSON 텍스트·숫자·`null`이 `obj`, 불리언·소수·`null`·배열이 키(앞 키가 없어도), 키 없음 — thread 결과로 한꺼번에 |
+| `180_error_get_arguments` | 인자 에러는 데이터와 무관하게 런타임 에러 — 파싱하지 않은 JSON 텍스트·숫자·불리언이 `obj`, 불리언·소수·`null`·배열이 키(앞 키가 없어도), 키 없음 — thread 결과로 한꺼번에 (`HAS_KEY(null, "k")`는 spec v0.41.0부터 `false`라 빠졌다) |
 
 기존 fixture는 바뀌지 않았다(`48_has_key`는 키 하나짜리 호출만 쓴다).
 
@@ -300,6 +300,10 @@ Java 쪽 문구와 위치는 `value/JsonParserTest`가 검사하고, 무작위�
 |---|---|
 | `190_stop_thread_reason` | 키 배열 하나로 여러 스레드를 멈춤(실행 중·중첩 블록에서 기다리는 중·`limit` 아래 기다리는 중); 이유가 `onstop` 이름의 `message`이고, 블록이 값을 돌려주지 않은 항목(블록 없는 함수, 시작 전에 멈춘 스레드, kill된 스레드)의 값이며, 중첩 블록의 워커에도 그대로 전해짐; 문자열이 아닌 이유(`404`)는 `PRINT`가 쓰는 대로; `otherwise`의 `err.message`가 그 이유; 실행 중인 `onstop` 블록을 다른 이유의 `KILL_THREAD`가 끝내도, 블록 안의 에러로 끝나도 항목 값은 블록이 실행되던 `STOP_THREAD`의 메시지 |
 | `191_stop_thread_at_return` | 스레드 함수가 끝나는 곳도 멈춤 지점: 마지막 문장이나 `return`에서 스스로 요청한 멈춤(`return STOP_THREAD(...)`, `otherwise return STOP_THREAD(...)`, `if` 안의 `return`, 부른 함수가 돌려준 `STOP_THREAD`, `return KILL_THREAD(...)`)이 `stopped`로 끝나고 돌려준 값은 버려짐; `onstop` 블록은 `return`이 남긴 scope에서 실행; 내장 함수를 스레드 함수로 띄운 `thread a: STOP_THREAD("a", ...)`도 같음; `onstop` 블록이 끝나는 곳도 멈춤 지점이라 블록이 `return [KILL_THREAD(...), 5]`로 스스로 KILL하면 돌려준 값은 버려지고 STOP의 메시지가 남음; 멈춤을 요청한 문장에서 이어서 난 에러(`[STOP_THREAD(...), 1 / 0]`)는 그 에러로 끝남 |
+| `192_null_empty_object` | spec v0.41.0: `null`은 빈 객체 — `null == {}`·`TYPE_OF`→`"object"`·`LEN` 0·`KEYS`/`VALUES`/`ENTRIES` `[]`·`HAS_KEY` false·`GET`은 없음·loop 0번; 표기는 대입·인자·반환·컨테이너를 거쳐도 `null`(표시·문자열 연결·`JSON_FORMAT`); 컨테이너 안에서도 같음(`[null] == [{}]`, `CONTAINS`); 언어가 만드는 값은 `{}`(return 없음·bare return·생략 인자·`MERGE`·`REMOVE_KEY`); 멤버를 쓰면 그 자리(변수·객체 멤버·배열 요소·계산된 키·함수 인자·전역)에 보통 객체가 생기고 복사본은 그대로; 멤버 단위 복사의 JSON 왕복; 스레드 값 `null`과 `null`을 돌려준 `onstop` 블록(멈춤의 메시지가 남음) |
+| `193_error_null_as_object` | spec v0.41.0: `{}`에서 실패하는 것은 `null`에서도 같은 메시지로 실패 — 산술(`Got object + number`), 관계 연산(`Got object and number`), 없는 멤버 읽기, 없는 멤버를 지나는 쓰기, 배열이 필요한 함수(`PUSH`), `otherwise`(`the value on its left is an object`) — thread 결과로 한꺼번에 |
+| `194_value_text` | 스펙 변경 없음(다른 런타임과 어긋났던 동작을 고정): `TO_STRING`이 주는 글은 `PRINT`가 쓰는 글 — 배열·객체도(`[ 1, 'a' ]`, `{ "k": 'v' }`); 문자열 연결이 그 글을 씀; 계산된 키 `obj.$k`·`obj.$(expr)`는 값의 글이 키(`true`, `[ 1, 'b' ]`, `{}`, `null`, `{ "k": 1 }`, `1.5`, 정수로 떨어지는 소수는 `2`) |
+| `195_error_operand_types` | 스펙 변경 없음(같은 이유): 연산자 타입 에러 메시지(`Addition … Got array + number`, `Arithmetic operator '-' requires numeric operands`, `Relational operator '>' requires number operands. Got array and number`, `Unary minus …`, `Logical NOT …`, `Logical OR …`), `Cannot iterate over number`, 배열 함수(`PUSH`·`POP`·`JOIN`·`CONCAT`)의 `requires an array argument`, 정의되지 않은 변수를 계산된 키로 쓰면 변수 에러, 숫자의 계산된 키는 `Property '[ 1 ]' does not exist` — thread 결과로 한꺼번에 |
 | `189_handler_names` | `onerror 이름`이 에러(`message`·`line`)를 받고 핸들러가 부른 함수에 넘길 수 있음; 런타임은 `_ERROR`를 설정하지 않음(스크립트의 변수 그대로); `on`·`error`·`stop`·`config.on`은 평범한 이름; `onstop 이름`의 `message`는 `Stopped by the monitor`; 이름 없는 `onstop`도 실행됨 |
 
 `170_error_on_error_name`(`on` 뒤의 다른 단어)은 삭제했다: 이제 파서의 문법 에러이고, `OnErrorTest.theTwoWordFormsAreSyntaxErrors`가 `on error do`·`on stop do`·`on test do`를 본다. 다른 fixture는 표기만 바뀌었다 — `on error do` → `onerror e do`(`_ERROR` → `e`), `on stop do` → `onstop do` — 그리고 기대 출력이 바뀐 것은 메시지(168·169·187·188: `'onerror'`·`'onstop'`)와 이름으로 받은 멈춘 이유(181·184)다. 여러 키를 따로 넘기던 호출(181·182·183·186)은 키 배열이 되었고, 멈춘 항목의 값이 `{}` 대신 멈춤의 메시지가 되어 181·182·183·185의 기대 출력이 바뀌었으며, 186은 빈 배열·배열 안의 잘못된 키·세 번째 인자 에러를 더 본다.

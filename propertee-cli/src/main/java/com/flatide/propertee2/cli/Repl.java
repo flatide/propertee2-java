@@ -4,6 +4,7 @@ import com.flatide.propertee2.Parsing;
 import com.flatide.propertee2.interp.DebugFrame;
 import com.flatide.propertee2.interp.DebugQuit;
 import com.flatide.propertee2.interp.Engine;
+import com.flatide.propertee2.value.JsonNull;
 import com.flatide.propertee2.value.TeeError;
 import com.flatide.propertee2.value.TeeFormat;
 
@@ -501,7 +502,8 @@ final class Repl {
         }
     }
 
+    /** {@code {}} is "no value" and is not echoed; {@code null} is the same value, written out, and is. */
     private static boolean isEmptyObject(Object v) {
-        return v instanceof Map<?, ?> m && m.isEmpty();
+        return v instanceof Map<?, ?> m && m.isEmpty() && !(v instanceof JsonNull);
     }
 }

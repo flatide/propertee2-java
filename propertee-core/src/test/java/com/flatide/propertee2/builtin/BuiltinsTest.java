@@ -1,6 +1,7 @@
 package com.flatide.propertee2.builtin;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.flatide.propertee2.value.TeeError;
@@ -414,8 +415,8 @@ class BuiltinsTest {
         assertEquals(true, parsed.get("ok"));
         assertEquals(obj("name", "Alice", "age", 30), parsed.get("value"));
         assertEquals(false, ((Map<?, ?>) call("JSON_PARSE", "{invalid}")).get("ok"));
-        assertEquals(com.flatide.propertee2.value.JsonNull.NULL,
-                ((Map<?, ?>) call("JSON_PARSE", "null")).get("value")); // spec v0.8.0 (#4): null preserved
+        assertSame(com.flatide.propertee2.value.JsonNull.NULL,
+                ((Map<?, ?>) call("JSON_PARSE", "null")).get("value")); // null preserved; it equals {}, so the same object
         assertEquals(Integer.valueOf(42), ((Map<?, ?>) call("JSON_PARSE", "42")).get("value"));
         assertEquals(Long.valueOf(5498058138880L), ((Map<?, ?>) call("JSON_PARSE", "5498058138880")).get("value"));
         assertEquals(9007199254740992.0, ((Map<?, ?>) call("JSON_PARSE", "9007199254740992")).get("value"));

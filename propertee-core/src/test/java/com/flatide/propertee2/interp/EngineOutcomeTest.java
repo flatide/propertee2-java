@@ -1,6 +1,7 @@
 package com.flatide.propertee2.interp;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -44,6 +45,6 @@ class EngineOutcomeTest {
 
     @Test void bareReturnAndNullAreDeliberateResults() {
         assertEquals(Map.of(), execute("result = 5\nreturn").result());   // bare return: {} — and it wins
-        assertEquals(JsonNull.NULL, execute("return null").result());     // the null value, kept as data
+        assertSame(JsonNull.NULL, execute("return null").result());       // still written null, though it equals {}
     }
 }

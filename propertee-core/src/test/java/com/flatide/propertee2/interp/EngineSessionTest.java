@@ -1,6 +1,7 @@
 package com.flatide.propertee2.interp;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -37,7 +38,7 @@ class EngineSessionTest {
     @Test void echoRules() {
         Engine.Session s = session();
         assertEquals("ab", s.eval("\"a\" + \"b\""));
-        assertEquals(JsonNull.NULL, s.eval("null"));               // the null VALUE echoes (not Java null)
+        assertSame(JsonNull.NULL, s.eval("null"));                 // the null VALUE echoes (not Java null, not {})
         // a {}-valued trailing expression (PRINT/SLEEP return absence) comes back as the empty
         // object — the HOST decides to suppress it (the CLI does); Java null means "no expression"
         assertEquals(Map.of(), s.eval("PRINT(\"hi\")"));

@@ -36,7 +36,7 @@ public final class TeeFormat {
 
     private static String render(Object v) {
         if (v instanceof String s)  return s;
-        if (v instanceof JsonNull)  return "null";  // spec v0.8.0 (#4): unquoted, also inside containers
+        if (v instanceof JsonNull)  return "null";  // the empty object written null (spec v0.41.0); before the Map case
         if (v instanceof Boolean b) return b ? "true" : "false";
         if (v instanceof Integer || v instanceof Long) return v.toString();
         if (v instanceof Double d)  return formatDouble(d);
@@ -187,7 +187,7 @@ public final class TeeFormat {
         if (v instanceof String s) {
             jsonString(s, sb);
         } else if (v instanceof JsonNull) {
-            sb.append("null");                      // spec v0.8.0 (#4): lossless round-trip
+            sb.append("null");                      // lossless round-trip; before the Map case (spec v0.41.0)
         } else if (v instanceof Boolean b) {
             sb.append(b ? "true" : "false");
         } else if (v instanceof Integer || v instanceof Long) {

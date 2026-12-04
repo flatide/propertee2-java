@@ -1,14 +1,34 @@
 # propertee2-java runtime notes
 
 The language is specified in [`LANGUAGE.md`](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md)
-in the ProperTee repository, and this repository keeps no copy of it. propertee2-java 0.52.1
-implements spec **v0.40.0**; [Spec versions and releases](#spec-versions-and-releases) gives the
+in the ProperTee repository, and this repository keeps no copy of it. propertee2-java 0.53.0
+implements spec **v0.41.0**; [Spec versions and releases](#spec-versions-and-releases) gives the
 release that implemented each version.
 
 These notes say how this runtime carries out the spec: the classes behind a rule, the Java host
 API, and the fixtures that pin a behavior. Each heading is the name of the spec section a note
 belongs to and links to it. Until 0.51.0 they were runtime notes inside `docs/LANGUAGE.md`, this
 repository's annotated copy of the spec.
+
+## [`null` is the empty object](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#null-is-the-empty-object)
+
+`null` is `value/JsonNull.NULL`: one immutable `Map` with no entries (spec v0.41.0; a class of its
+own, not a `Map`, from 0.4.0 until 0.53.0). Being a `Map`, it goes wherever an object goes with no
+code of its own — `Values.typeName`, `Values.valuesEqual`, `LEN`, `KEYS`, a loop,
+`HAS_KEY`/`GET`. `TeeFormat.display` and `TeeFormat.json` ask for it before they ask for a `Map`,
+and write `null`. `Values.deepCopy` and `Values.materialize` pass it through, which is how the
+writing stays with the value and how a host still receives the one object: a run's result for
+`return null` is `JsonNull.NULL`.
+
+A member written into `null` cannot go into that object. `Interpreter.assign` asks
+`resolveContainer` where the container is held — `Held`: a scope and a name, an object and a key,
+or an array and a position — and puts an ordinary object holding the member there. A `put` that
+reaches `JsonNull.NULL` any other way is a bug, and throws `UnsupportedOperationException`.
+
+For a host, `instanceof Map` is true of `JsonNull.NULL`: where the two must be told apart — a
+serializer — ask for `JsonNull` first, as `TeeFormat.json` does. The REPL echoes `null` though it
+does not echo `{}`, and `-p null` is refused as not a JSON object. Fixtures `93`–`96`,
+`192_null_empty_object` and `193_error_null_as_object`.
 
 ## [Integer vs decimal is nominal (spec v0.14.0)](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#integer-vs-decimal-is-nominal-spec-v0140)
 
@@ -313,6 +333,7 @@ The release that first implemented each spec version (the details are in
 
 | Spec | propertee2-java |
 | --- | --- |
+| v0.41.0 | 0.53.0 |
 | v0.40.0 | 0.52.0 |
 | v0.39.0 | 0.51.0 |
 | v0.38.0 | 0.50.0 |

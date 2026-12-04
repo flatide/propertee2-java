@@ -130,7 +130,12 @@ public final class Fixtures {
             // spec v0.40.0: STOP_THREAD/KILL_THREAD take a key or an array of keys, and a reason
             "190_stop_thread_reason",
             // spec v0.40.0: the end of a thread's function is a stop point
-            "191_stop_thread_at_return");
+            "191_stop_thread_at_return",
+            // spec v0.41.0: null is the empty object, written the way JSON writes it
+            "192_null_empty_object", "193_error_null_as_object",
+            // What every runtime must agree on though no spec version changed it: TO_STRING and a
+            // computed key are the value's display text; type errors name types as TYPE_OF does
+            "194_value_text", "195_error_operand_types");
 
     /** Load a fixture's source ({@code <name>.tee}) from the test classpath. */
     public static String source(String name) {

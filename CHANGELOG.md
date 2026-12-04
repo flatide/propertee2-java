@@ -1,5 +1,56 @@
 # Changelog
 
+## 0.53.0
+
+**Spec v0.41.0 — `null` is the empty object.** Breaking. `null` was a seventh type: a function
+could return it, it equalled only itself, and it failed wherever it was used, so a script that
+read JSON checked for it before every use. It is now the empty object `{}`, written the way JSON
+writes it (189 conformance fixtures; `192_null_empty_object` and `193_error_null_as_object` new,
+and two that pin what did not change).
+
+- **Whatever works on `{}` works on `null`**, with the same answer: `null == {}` is `true`,
+  `TYPE_OF(null)` is `"object"`, `LEN(null)` is `0`, `KEYS`, `VALUES` and `ENTRIES` give `[]`,
+  `HAS_KEY(null, "k")` is `false`, a loop over it runs zero times, and `MERGE` and `REMOVE_KEY`
+  take it. Each was a runtime error. What fails on `{}` fails on `null` with the same message,
+  which now names an object: `Condition requires a boolean value. Got object` (was `Got null`),
+  `'otherwise' needs a Result, but x is an object` (was `x is null`). `Cannot iterate over null`
+  is gone.
+- **A member can be written into it**: `a = null`, then `a.name = "Alice"`, gives
+  `{ "name": 'Alice' }` — an ordinary object in the place that held `null`, be it a variable, a
+  member or an array element. It was `Property 'name' does not exist`.
+- **Only how it is written out differs.** Display and JSON write `null`, and the writing stays
+  with the value through assignment, arguments, return values and containers, so JSON round-trips
+  as before, copied member by member too. What the language makes is `{}`: a missing argument, a
+  bare `return`, `MERGE(null, null)`. An `onstop` block that returns `null` returns nothing, as
+  one that returns `{}` does, and the entry holds the stop's message.
+- **Host API: `JsonNull.NULL` is now a `Map`** — an immutable one with no entries. It is still
+  the one object, so a host that compares with `==`, or registers a serializer for the class, sees
+  no change, and a run's result for `return null` is still `JsonNull.NULL`.
+  `Values.typeName` gives `"object"` for it, `Values.valuesEqual(JsonNull.NULL, {})` is `true`,
+  and `Values.deepCopy` and `Values.materialize` pass it through. A host that asks
+  `instanceof Map` before it asks for `JsonNull` now takes it for an empty map, and a `put` into
+  it throws `UnsupportedOperationException`.
+- **A member written into `null`** is the one place the interpreter treats it apart:
+  `Interpreter.assign` learns where the container is held (`Held`: a scope and a name, an object
+  and a key, or an array and a position) and puts an ordinary object holding the member there.
+  Access expressions on the way are evaluated once, as before.
+- **CLI:** unchanged for `null` — the REPL echoes it (it does not echo `{}`), `-p null` is
+  refused, and `--result-only` prints `null` for `return null`.
+- **Fixtures:** `93_null_literal`, `94_json_null_roundtrip`, `95_error_null_condition` and
+  `96_error_null_member` follow the rule; `180_error_get_arguments` asks `HAS_KEY(true, "k")`
+  where it asked `HAS_KEY(null, "k")`, which is `false` now.
+- **Two fixtures pin what this runtime already did**, and no fixture said — the JavaScript
+  runtime had drifted on each: `194_value_text` (what `TO_STRING` gives is what `PRINT` writes,
+  for an array and an object too; string concatenation and a computed key `obj.$k` use that text)
+  and `195_error_operand_types` (the type-error messages of the operators, of a loop and of the
+  array functions, with types as `TYPE_OF` names them; a variable that is not defined as a
+  computed key).
+
+Migration: nothing fails at load. `x == null` is `true` for `{}` as well, and
+`TYPE_OF(x) == "null"` is never `true`; a script that told the two apart asks
+`JSON_FORMAT(x) == "null"`. A script that relied on an error to stop at a `null` — a loop over
+it, `LEN` of it — goes on with nothing.
+
 ## 0.52.1
 
 **A thread's own stop is no longer lost when its function returns** (spec v0.40.0, a rule stated
