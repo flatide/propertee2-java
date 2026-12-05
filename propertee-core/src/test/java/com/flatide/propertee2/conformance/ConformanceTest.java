@@ -117,6 +117,27 @@ class ConformanceTest {
         return s.endsWith("\n") ? s.substring(0, s.length() - 1) : s;
     }
 
+    /**
+     * {@link Engine#check} (0.54.0) over every fixture, with the fixture's host setup: a fixture it
+     * refuses is one whose run is refused before its first statement — the run prints that same
+     * error and nothing else. The load-time refusals among the fixtures (blocked constructs,
+     * onerror/onstop placement, {@code return}) are refused; the rest pass.
+     */
+    @Test
+    void checkAgreesWithTheRunOnEveryFixture() {
+        int refused = 0;
+        for (String name : allFixtures()) {
+            try {
+                engineFor(name).check(Fixtures.source(name));
+            } catch (com.flatide.propertee2.value.TeeError e) {
+                refused++;
+                assertEquals("Runtime error: " + e.positioned() + "\n",
+                        engineFor(name).run(Fixtures.source(name), PROPS.getOrDefault(name, Map.of())), name);
+            }
+        }
+        assertEquals(true, refused >= 5, refused + " fixtures refused at load");
+    }
+
     @Test
     void allFixturesCovered() {
         assertEquals(189, allFixtures().size());

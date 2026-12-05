@@ -23,7 +23,8 @@ import java.util.Map;
  * it starts the interactive {@link Repl} on stdin. Host-injected built-in properties are supplied
  * as a JSON object via {@code -p} (LANGUAGE.md §Built-in Properties). {@code --result-only} prints
  * the script's result as JSON in place of its output. {@code --show-shell} shows what {@code SHELL}
- * commands print, on stderr, while they run.
+ * commands print, on stderr, while they run. {@code --check} checks the script — its syntax, the
+ * load-time rules, its imports — without running it.
  *
  * <p>Exit codes (spec v0.37.0): 0 = the run completed; 1 = it failed or was refused — a runtime error,
  * whether an {@code onerror} handler ran or not, a syntax error, a refusal at load, a module error, or
@@ -39,6 +40,7 @@ public final class Main {
         boolean interactive = false;
         boolean resultOnly = false;
         boolean showShell = false;
+        boolean check = false;
         Path moduleRoot = null;
         java.util.List<String> scriptArgs = new java.util.ArrayList<>();
 
@@ -60,6 +62,7 @@ public final class Main {
                 case "-i", "--interactive" -> interactive = true;
                 case "--result-only" -> resultOnly = true;
                 case "--show-shell" -> showShell = true;
+                case "--check" -> check = true;
                 case "--module-root" -> {
                     if (i + 1 >= args.length) fail("missing directory after --module-root");
                     moduleRoot = Path.of(args[++i]);
@@ -80,6 +83,14 @@ public final class Main {
                     file = a;
                 }
             }
+        }
+        if (check && (file == null || interactive || resultOnly)) {
+            fail("--check needs a script file and cannot be combined with -i or --result-only");
+        }
+        if (check) {
+            int code = check(file, moduleRoot, System.err);
+            if (code != 0) System.exit(code);
+            return;
         }
         if (resultOnly && (file == null || interactive)) {
             fail("--result-only needs a script file and cannot be combined with -i");
@@ -129,16 +140,8 @@ public final class Main {
                    Path configuredModuleRoot, boolean resultOnly, boolean showShell,
                    PrintStream out, PrintStream err) {
 
-        String source;
-        try {
-            source = Files.readString(Path.of(file), StandardCharsets.UTF_8);
-        } catch (NoSuchFileException e) {
-            err.println("propertee2: no such file: " + file);
-            return 1;
-        } catch (IOException e) {
-            err.println("propertee2: cannot read " + file + ": " + e.getMessage());
-            return 1;
-        }
+        String source = readScript(file, err);
+        if (source == null) return 1;
 
         // SHELL works out of the box (0.19.0, like the v1 CLI): an in-process SimpleTaskRunner
         // executes commands via /bin/sh -c. The bare Engine keeps its UnsupportedTaskRunner
@@ -189,6 +192,48 @@ public final class Main {
         }
     }
 
+    /**
+     * {@code --check} (0.54.0): read the script and do what {@link #run} does before its first
+     * statement — parse it, apply the load-time rules, resolve and check its imports
+     * ({@link Engine#check}) — and nothing more. Prints nothing and returns 0 when the script would
+     * run; otherwise the line the run would stop with, in the run's words, goes to {@code err}
+     * (stdout stays empty, as under {@code --result-only}), and it returns 1.
+     */
+    static int check(String file, Path configuredModuleRoot, PrintStream err) {
+        String source = readScript(file, err);
+        if (source == null) return 1;
+        try {
+            Path entry = Path.of(file).toAbsolutePath().normalize();
+            Path moduleRoot = configuredModuleRoot != null ? configuredModuleRoot : entry.getParent();
+            new Engine().setSourceId(entry.toString())
+                    .setModuleResolver(new FileModuleResolver(moduleRoot))
+                    .check(source);
+            return 0;
+        } catch (Parsing.SyntaxException e) {
+            err.println("propertee2: " + file + ": " + e.getMessage());
+            return 1;
+        } catch (TeeError e) {
+            // a load-time refusal or an import's error: the run's `Runtime error:` line
+            err.println("Runtime error: " + e.positioned());
+            return 1;
+        } catch (ModuleResolutionException e) {
+            err.println("propertee2: " + e.getMessage());
+            return 1;
+        }
+    }
+
+    /** The script's text, or null after the line that says why it cannot be read went to {@code err}. */
+    private static String readScript(String file, PrintStream err) {
+        try {
+            return Files.readString(Path.of(file), StandardCharsets.UTF_8);
+        } catch (NoSuchFileException e) {
+            err.println("propertee2: no such file: " + file);
+        } catch (IOException e) {
+            err.println("propertee2: cannot read " + file + ": " + e.getMessage());
+        }
+        return null;
+    }
+
     @SuppressWarnings("unchecked")
     private static Map<String, Object> parseProps(String json) {
         Object parsed;
@@ -213,7 +258,7 @@ public final class Main {
 
     private static void usage(PrintStream out) {
         out.println("""
-                usage: propertee2 [-p <json-object>] [--module-root <dir>] [--show-shell] [-i | --result-only] [script.tee] [args...]
+                usage: propertee2 [-p <json-object>] [--module-root <dir>] [--show-shell] [-i | --result-only | --check] [script.tee] [args...]
 
                   With no script file, starts an interactive REPL on stdin. In the REPL
                   (and under -i) a `debug` statement pauses the run and opens a pdb-style
@@ -234,6 +279,10 @@ public final class Main {
                   --show-shell         show what SHELL commands print, on stderr, while they
                                        run, line by line. SHELL returns the same output as
                                        without it, and stdout is unchanged
+                  --check              check the script without running it: its syntax, the
+                                       load-time rules and its imports. Prints nothing when
+                                       it would run; else the error the run would stop at,
+                                       on stderr, with exit code 1
 
                   Exit codes: 0 the run completed, 1 it failed or was refused, 2 bad usage.
                   --module-root <dir>  root used to resolve imported module paths (defaults

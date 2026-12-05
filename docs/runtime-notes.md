@@ -1,7 +1,7 @@
 # propertee2-java runtime notes
 
 The language is specified in [`LANGUAGE.md`](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md)
-in the ProperTee repository, and this repository keeps no copy of it. propertee2-java 0.53.0
+in the ProperTee repository, and this repository keeps no copy of it. propertee2-java 0.54.0
 implements spec **v0.41.0**; [Spec versions and releases](#spec-versions-and-releases) gives the
 release that implemented each version.
 
@@ -284,6 +284,9 @@ engine.setIgnoredFunctions(java.util.Set.of("SHELL"));
   unaffected.
 - `Engine.validate(source)`, the host API that returns every violation, is `interp/Validator`,
   added in 0.9.0; syntax errors throw `Parsing.SyntaxException` as usual.
+- `Engine.check(source)` (0.54.0; the CLI's `--check`) refuses as a run would before its first
+  statement — the syntax, this gate and the spec's load-time rules, then the imports through the
+  module resolver — and runs nothing.
 
 ## [`onerror`](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#onerror)
 

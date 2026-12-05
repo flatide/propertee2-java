@@ -169,6 +169,25 @@ public final class Engine {
         if (refused != null) throw refused;
     }
 
+    /**
+     * Check a script without running it (0.54.0; the CLI's {@code --check}): what
+     * {@link #execute(String, Map, PlatformProvider, Interpreter.Sink, Interpreter.Sink) execute}
+     * does before the first statement — parse, the load-time refusal with this engine's hidden
+     * keywords and ignored functions, and the imports, resolved through its module resolver, parsed
+     * and checked as a run's are — and nothing more. Returns normally when a run would start;
+     * otherwise throws what that run would be refused with: {@link Parsing.SyntaxException} for a
+     * syntax error, {@link TeeError} for anything else.
+     *
+     * <p>Nothing runs: no statement, no host function, no module's top level (which never runs
+     * anyway), and no props are involved. Errors only running finds — an unknown function, an
+     * all-uppercase function name in the script itself, a type error — are not looked for.
+     */
+    public void check(String source) {
+        ProperTeeParser.RootContext root = Parsing.parse(source, sourceId);
+        refuseAtLoad(root, hiddenKeywords, ignoredFunctions);
+        ModuleLoader.load(root, moduleResolver, hiddenKeywords, ignoredFunctions);
+    }
+
     /** Run with no host-injected properties and the default platform. */
     public String run(String source) {
         return run(source, Map.of());

@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.54.0
+
+**`propertee2 --check script.tee`: check a script without running it.** No language change. It
+does what a run does before the script's first statement — read it, parse it, apply the load-time
+rules, and resolve, parse and check its imports — and stops there. Nothing is printed and the exit
+code is 0 when the script would run; otherwise the error the run would stop with goes to stderr,
+in the run's own words (`propertee2: <file>: syntax error at …`,
+`Runtime error: Runtime Error at line L:C: …`), with exit code 1, and stdout stays empty. Errors
+only running finds (an unknown function, a type error, an all-uppercase function name in the
+script itself) are not reported. `--module-root` resolves the imports as in a run, and `-p` is
+still refused when it is not a JSON object; `-i` and `--result-only` do not go with it (bad usage,
+exit code 2). The option came first in the Rust runtime (propertee2-rust 0.6.0); the two agree
+byte for byte, usage text included.
+
+- **`Engine.check(source)`**, the same check for a host: returns when a run would start, otherwise
+  throws what that run would be refused with — `Parsing.SyntaxException` or `TeeError`. Nothing
+  runs, no host function is called, and no props are involved.
+- Tests: `EngineCheckTest` (nothing runs; errors only running finds pass; imports and host
+  restrictions refused as a run refuses them), `ConformanceTest.checkAgreesWithTheRunOnEveryFixture`
+  (six fixtures are refused at load, each with the run's own error), CLI `CheckTest`.
+
 ## 0.53.0
 
 **Spec v0.41.0 — `null` is the empty object.** Breaking. `null` was a seventh type: a function
