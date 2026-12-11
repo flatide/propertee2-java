@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.55.0
+
+**`propertee2 --show-result script.tee`: the run as usual, then its result.** No language change.
+The script runs as it does without the option — its `PRINT` output, the `Runtime error:` line and
+the exit code are the same — and once it ends, the line `--result-only` would print becomes the
+last line of stdout: the result as one line of JSON (the top-level `return` value, else the final
+`result` global, else `{}`). A run that fails adds nothing, unless an `onerror` handler ran: then
+the value it returned is added. `--show-shell` goes with it; `-i`, `--result-only` and `--check`
+do not (bad usage, exit code 2). The Rust runtime has no such option yet, so the two usage texts
+now differ by it.
+
+- Tests: CLI `CliTest` (`showResultPrintsTheResultAfterTheOutput`,
+  `showResultKeepsDiagnosticsAndErrorsWhereTheyAre`,
+  `showResultAfterAFailurePrintsTheOnerrorHandlersValue`, `showResultIsACommandLineOption`);
+  `CheckTest.helpShowsTheOption` reads the new usage line.
+
 ## 0.54.0
 
 **`propertee2 --check script.tee`: check a script without running it.** No language change. It

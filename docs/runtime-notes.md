@@ -1,7 +1,7 @@
 # propertee2-java runtime notes
 
 The language is specified in [`LANGUAGE.md`](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md)
-in the ProperTee repository, and this repository keeps no copy of it. propertee2-java 0.54.0
+in the ProperTee repository, and this repository keeps no copy of it. propertee2-java 0.55.0
 implements spec **v0.41.0**; [Spec versions and releases](#spec-versions-and-releases) gives the
 release that implemented each version.
 

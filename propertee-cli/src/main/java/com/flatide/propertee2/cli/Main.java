@@ -22,9 +22,10 @@ import java.util.Map;
  * Reads the script, runs it through the {@link Engine}, and prints its stdout; with no script file
  * it starts the interactive {@link Repl} on stdin. Host-injected built-in properties are supplied
  * as a JSON object via {@code -p} (LANGUAGE.md §Built-in Properties). {@code --result-only} prints
- * the script's result as JSON in place of its output. {@code --show-shell} shows what {@code SHELL}
- * commands print, on stderr, while they run. {@code --check} checks the script — its syntax, the
- * load-time rules, its imports — without running it.
+ * the script's result as JSON in place of its output; {@code --show-result} prints it after the
+ * output. {@code --show-shell} shows what {@code SHELL} commands print, on stderr, while they run.
+ * {@code --check} checks the script — its syntax, the load-time rules, its imports — without
+ * running it.
  *
  * <p>Exit codes (spec v0.37.0): 0 = the run completed; 1 = it failed or was refused — a runtime error,
  * whether an {@code onerror} handler ran or not, a syntax error, a refusal at load, a module error, or
@@ -39,6 +40,7 @@ public final class Main {
         String file = null;
         boolean interactive = false;
         boolean resultOnly = false;
+        boolean showResult = false;
         boolean showShell = false;
         boolean check = false;
         Path moduleRoot = null;
@@ -61,6 +63,7 @@ public final class Main {
                 }
                 case "-i", "--interactive" -> interactive = true;
                 case "--result-only" -> resultOnly = true;
+                case "--show-result" -> showResult = true;
                 case "--show-shell" -> showShell = true;
                 case "--check" -> check = true;
                 case "--module-root" -> {
@@ -83,6 +86,9 @@ public final class Main {
                     file = a;
                 }
             }
+        }
+        if (showResult && (file == null || interactive || resultOnly || check)) {
+            fail("--show-result needs a script file and cannot be combined with -i, --result-only or --check");
         }
         if (check && (file == null || interactive || resultOnly)) {
             fail("--check needs a script file and cannot be combined with -i or --result-only");
@@ -117,13 +123,20 @@ public final class Main {
             }
             return;
         }
-        int code = run(file, props, scriptArgs, moduleRoot, resultOnly, showShell, System.out, System.err);
+        int code = run(file, props, scriptArgs, moduleRoot, resultOnly, showShell, showResult,
+                System.out, System.err);
         if (code != 0) System.exit(code);
     }
 
     static int run(String file, Map<String, Object> props, java.util.List<String> scriptArgs,
                    Path configuredModuleRoot, boolean resultOnly, PrintStream out, PrintStream err) {
-        return run(file, props, scriptArgs, configuredModuleRoot, resultOnly, false, out, err);
+        return run(file, props, scriptArgs, configuredModuleRoot, resultOnly, false, false, out, err);
+    }
+
+    static int run(String file, Map<String, Object> props, java.util.List<String> scriptArgs,
+                   Path configuredModuleRoot, boolean resultOnly, boolean showShell,
+                   PrintStream out, PrintStream err) {
+        return run(file, props, scriptArgs, configuredModuleRoot, resultOnly, showShell, false, out, err);
     }
 
     /**
@@ -135,9 +148,12 @@ public final class Main {
      * result is the value the script's {@code onerror} handler returned, when one ran, and nothing
      * otherwise. With {@code showShell} the output of {@code SHELL} commands is also written to
      * {@code err} while they run; {@code out} and what {@code SHELL} returns are the same either way.
+     * With {@code showResult} (0.55.0) the run is the default one, and once it ends {@code out}
+     * also receives the line {@code resultOnly} would print — the result as JSON, or after a failure
+     * the value an {@code onerror} handler returned, when one ran.
      */
     static int run(String file, Map<String, Object> props, java.util.List<String> scriptArgs,
-                   Path configuredModuleRoot, boolean resultOnly, boolean showShell,
+                   Path configuredModuleRoot, boolean resultOnly, boolean showShell, boolean showResult,
                    PrintStream out, PrintStream err) {
 
         String source = readScript(file, err);
@@ -159,7 +175,7 @@ public final class Main {
                     .setModuleResolver(new FileModuleResolver(moduleRoot))
                     .setFailureReporter(e -> errors.println("Runtime error: " + e.positioned()))
                     .execute(source, props, resultOnly ? line -> {} : out::println, err::println);
-            if (resultOnly) {
+            if (resultOnly || showResult) {
                 // JSON has no form for Infinity, -Infinity or NaN (spec v0.32.0), so such a result
                 // fails like a runtime error rather than printing text that is not JSON
                 TeeFormat.NonFinite found = TeeFormat.firstNonFinite(outcome.result(), "result");
@@ -180,9 +196,9 @@ public final class Main {
         } catch (TeeError e) {
             // a script runtime error: on stdout, part of the output, or on stderr under --result-only.
             // When an `onerror` handler ran it was reported before the handler; under --result-only
-            // the handler's value is the result.
+            // (and --show-result) the handler's value is the result.
             if (e.handler() == null) (resultOnly ? err : out).println("Runtime error: " + e.positioned());
-            else if (resultOnly) out.println(TeeFormat.json(e.handler().value()));
+            else if (resultOnly || showResult) out.println(TeeFormat.json(e.handler().value()));
             return 1;
         } catch (ModuleResolutionException e) {
             err.println("propertee2: " + e.getMessage());
@@ -258,7 +274,7 @@ public final class Main {
 
     private static void usage(PrintStream out) {
         out.println("""
-                usage: propertee2 [-p <json-object>] [--module-root <dir>] [--show-shell] [-i | --result-only | --check] [script.tee] [args...]
+                usage: propertee2 [-p <json-object>] [--module-root <dir>] [--show-shell] [-i | --result-only | --show-result | --check] [script.tee] [args...]
 
                   With no script file, starts an interactive REPL on stdin. In the REPL
                   (and under -i) a `debug` statement pauses the run and opens a pdb-style
@@ -276,6 +292,8 @@ public final class Main {
                                        a runtime error, or a result JSON cannot hold (Infinity,
                                        NaN), goes to stderr with exit code 1; after a failure
                                        the result is what an `onerror` handler returned
+                  --show-result        run as usual, then print the script's result as
+                                       --result-only prints it, as the last line of stdout
                   --show-shell         show what SHELL commands print, on stderr, while they
                                        run, line by line. SHELL returns the same output as
                                        without it, and stdout is unchanged

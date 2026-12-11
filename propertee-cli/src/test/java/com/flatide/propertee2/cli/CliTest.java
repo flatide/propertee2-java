@@ -185,4 +185,68 @@ class CliTest {
         assertEquals(new Run(0, "true\n", ""), runMainStreams(input));
         assertEquals(new Run(0, "true\n", "from-repl\n"), runMainStreams(input, "--show-shell"));
     }
+
+    // ---- 0.55.0: --show-result — the run as usual, then the line --result-only would print --------
+
+    private Run runShowingResult(String source) throws IOException {
+        Path f = Files.createTempFile("cli", ".tee");
+        Files.writeString(f, source);
+        ByteArrayOutputStream outBuf = new ByteArrayOutputStream();
+        ByteArrayOutputStream errBuf = new ByteArrayOutputStream();
+        try {
+            int code = Main.run(f.toString(), java.util.Map.of(), java.util.List.of(), null, false, false, true,
+                    new PrintStream(outBuf, true, StandardCharsets.UTF_8),
+                    new PrintStream(errBuf, true, StandardCharsets.UTF_8));
+            return new Run(code, outBuf.toString(StandardCharsets.UTF_8), errBuf.toString(StandardCharsets.UTF_8));
+        } finally {
+            Files.deleteIfExists(f);
+        }
+    }
+
+    @Test void showResultPrintsTheResultAfterTheOutput() throws IOException {
+        Run r = runShowingResult("PRINT(\"hello\")\nreturn {\"ok\": true, \"s\": \"a\\\"b\", \"z\": null}\n");
+        assertEquals(new Run(0, "hello\n{\"ok\":true,\"s\":\"a\\\"b\",\"z\":null}\n", ""), r);
+        // the same result --result-only prints: without a return the final `result` global, else {}
+        assertEquals(new Run(0, "1\n[1,2]\n", ""), runShowingResult("PRINT(1)\nresult = [1, 2]\n"));
+        assertEquals(new Run(0, "1\n{}\n", ""), runShowingResult("PRINT(1)\n"));
+        assertEquals(new Run(0, "done\n\"done\"\n", ""), runShowingResult("PRINT(\"done\")\nreturn \"done\"\n"));
+    }
+
+    @Test void showResultKeepsDiagnosticsAndErrorsWhereTheyAre() throws IOException {
+        Run r = runShowingResult("function bad() do\n    ::x = 1\nend\nmulti m do\n    thread w: bad()\nend\n"
+                + "PRINT(\"noise\")\nreturn m.w.ok\n");
+        assertEquals(0, r.code());
+        assertEquals("noise\nfalse\n", r.out());
+        assertEquals(true, r.err().startsWith("[THREAD ERROR] Runtime Error at line 2:5: Cannot assign"));
+        // a runtime error leaves no result: the output is the default mode's, error line included
+        String failing = "PRINT(\"before\")\ny = nope + 1\nreturn 1\n";
+        assertEquals(runScript(failing, false), runShowingResult(failing));
+        assertEquals(new Run(1, "before\nRuntime error: Runtime Error at line 2:5: Variable 'nope' is not defined\n", ""),
+                runShowingResult(failing));
+    }
+
+    @Test void showResultAfterAFailurePrintsTheOnerrorHandlersValue() throws IOException {
+        Run r = runShowingResult("onerror e do\n    PRINT(\"handler:\", e.message)\n    return {\"failed\": true}\nend\n"
+                + "PRINT(\"start\")\ny = nope + 1\n");
+        assertEquals(new Run(1, "start\nRuntime error: Runtime Error at line 6:5: Variable 'nope' is not defined\n"
+                + "handler: Variable 'nope' is not defined\n{\"failed\":true}\n", ""), r);
+    }
+
+    @Test void showResultIsACommandLineOption() throws IOException {
+        Path f = Files.createTempFile("cli", ".tee");
+        Files.writeString(f, "r = SHELL(\"echo built\")\nPRINT(\"hi\")\nreturn {\"ok\": r.ok}\n");
+        try {
+            assertEquals(new Run(0, "hi\n", ""), runMainStreams("", f.toString()));
+            assertEquals(new Run(0, "hi\n{\"ok\":true}\n", ""), runMainStreams("", "--show-result", f.toString()));
+            assertEquals(new Run(0, "hi\n{\"ok\":true}\n", "built\n"),
+                    runMainStreams("", "--show-result", "--show-shell", f.toString()));
+            // after the script it is the script's argument, like any other
+            assertEquals(new Run(0, "hi\n", ""), runMainStreams("", f.toString(), "--show-result"));
+        } finally {
+            Files.deleteIfExists(f);
+        }
+        String help = runMainStreams("", "--help").out();
+        assertEquals(true, help.contains("[-i | --result-only | --show-result | --check]"), help);
+        assertEquals(true, help.contains("  --show-result        run as usual, then print the script's result"), help);
+    }
 }
