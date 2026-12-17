@@ -24,6 +24,7 @@ import java.util.Map;
  * as a JSON object via {@code -p} (LANGUAGE.md §Built-in Properties). {@code --result-only} prints
  * the script's result as JSON in place of its output; {@code --show-result} prints it after the
  * output. {@code --show-shell} shows what {@code SHELL} commands print, on stderr, while they run.
+ * Both also apply to the scripts an interactive session runs and to the one {@code --dap} runs.
  * {@code --check} checks the script — its syntax, the load-time rules, its imports — without
  * running it.
  *
@@ -43,6 +44,7 @@ public final class Main {
         boolean showResult = false;
         boolean showShell = false;
         boolean check = false;
+        boolean dap = false;
         Path moduleRoot = null;
         java.util.List<String> scriptArgs = new java.util.ArrayList<>();
 
@@ -70,25 +72,28 @@ public final class Main {
                     if (i + 1 >= args.length) fail("missing directory after --module-root");
                     moduleRoot = Path.of(args[++i]);
                 }
-                case "--dap" -> {
-                    // Debug Adapter Protocol server on stdio (0.24.0) — spawned by the VS Code
-                    // extension; the script and its options arrive in the DAP launch request.
-                    try {
-                        new Dap(System.in, System.out).run();
-                    } catch (IOException e) {
-                        System.err.println("propertee2: --dap: " + e.getMessage());
-                        System.exit(1);
-                    }
-                    return;
-                }
+                case "--dap" -> dap = true;
                 default -> {
                     if (a.startsWith("-")) fail("unknown option: " + a);
                     file = a;
                 }
             }
         }
-        if (showResult && (file == null || interactive || resultOnly || check)) {
-            fail("--show-result needs a script file and cannot be combined with -i, --result-only or --check");
+        if (dap) {
+            // Debug Adapter Protocol server on stdio (0.24.0) — spawned by the VS Code extension;
+            // the script, its props and its arguments arrive in the DAP launch request.
+            // --show-shell and --show-result (0.58.0) are read from this command line: an IDE
+            // keeps them among the runtime's arguments, where its plain run finds them too.
+            try {
+                new Dap(System.in, System.out, showShell, showResult).run();
+            } catch (IOException e) {
+                System.err.println("propertee2: --dap: " + e.getMessage());
+                System.exit(1);
+            }
+            return;
+        }
+        if (showResult && (resultOnly || check)) {
+            fail("--show-result cannot be combined with --result-only or --check");
         }
         if (check && (file == null || interactive || resultOnly)) {
             fail("--check needs a script file and cannot be combined with -i or --result-only");
@@ -113,7 +118,7 @@ public final class Main {
                 Repl.run(props, scriptArgs,
                         new java.io.BufferedReader(new java.io.InputStreamReader(System.in, StandardCharsets.UTF_8)),
                         System.out, System.err, System.console() != null, version(), file,
-                        resolvedModuleRoot, showShell);
+                        resolvedModuleRoot, showShell, showResult);
             } catch (ModuleResolutionException e) {
                 System.err.println("propertee2: " + e.getMessage());
                 System.exit(1);
@@ -176,14 +181,9 @@ public final class Main {
                     .setFailureReporter(e -> errors.println("Runtime error: " + e.positioned()))
                     .execute(source, props, resultOnly ? line -> {} : out::println, err::println);
             if (resultOnly || showResult) {
-                // JSON has no form for Infinity, -Infinity or NaN (spec v0.32.0), so such a result
-                // fails like a runtime error rather than printing text that is not JSON
-                TeeFormat.NonFinite found = TeeFormat.firstNonFinite(outcome.result(), "result");
-                if (found != null) {
-                    err.println("propertee2: " + (found.path().equals("result")
-                            ? "the result is " + found.number()
-                            : "the result contains " + found.number() + " at " + found.path())
-                            + ", which JSON cannot represent");
+                String problem = resultProblem(outcome.result());
+                if (problem != null) {
+                    err.println(problem);
                     return 1;
                 }
                 out.println(TeeFormat.json(outcome.result()));
@@ -205,6 +205,35 @@ public final class Main {
             return 1;
         } finally {
             taskRunner.shutdown();
+        }
+    }
+
+    /**
+     * Why a run's result cannot be printed as JSON, or null when it can. JSON has no form for
+     * Infinity, -Infinity or NaN (spec v0.32.0), so such a result fails like a runtime error
+     * rather than printing text that is not JSON.
+     */
+    static String resultProblem(Object result) {
+        TeeFormat.NonFinite found = TeeFormat.firstNonFinite(result, "result");
+        if (found == null) return null;
+        return "propertee2: " + (found.path().equals("result")
+                ? "the result is " + found.number()
+                : "the result contains " + found.number() + " at " + found.path())
+                + ", which JSON cannot represent";
+    }
+
+    /**
+     * How the REPL, its debugger and the DAP server show a value a person asked for — an echoed
+     * expression, a variable, a function's return value: as JSON, the way a script writes the
+     * value ({@code {"test":"hello"}}, {@code "hello"}, {@code [1,2]}), so it can be read back
+     * and pasted. Until 0.58.0 it was the form {@code PRINT} gives it, which leaves a string
+     * bare and puts single quotes around one inside an array or an object.
+     */
+    static String show(Object value) {
+        try {
+            return TeeFormat.json(value);
+        } catch (TeeFormat.NotJsonException e) {
+            return TeeFormat.display(value);      // a host value JSON has no form for
         }
     }
 
@@ -274,7 +303,7 @@ public final class Main {
 
     private static void usage(PrintStream out) {
         out.println("""
-                usage: propertee2 [-p <json-object>] [--module-root <dir>] [--show-shell] [-i | --result-only | --show-result | --check] [script.tee] [args...]
+                usage: propertee2 [-p <json-object>] [--module-root <dir>] [--show-shell] [--show-result] [-i | --result-only | --check] [script.tee] [args...]
 
                   With no script file, starts an interactive REPL on stdin. In the REPL
                   (and under -i) a `debug` statement pauses the run and opens a pdb-style
@@ -293,7 +322,9 @@ public final class Main {
                                        NaN), goes to stderr with exit code 1; after a failure
                                        the result is what an `onerror` handler returned
                   --show-result        run as usual, then print the script's result as
-                                       --result-only prints it, as the last line of stdout
+                                       --result-only prints it, as the last line of stdout.
+                                       Under -i and in the REPL, after each script the
+                                       session runs. Not with --result-only or --check
                   --show-shell         show what SHELL commands print, on stderr, while they
                                        run, line by line. SHELL returns the same output as
                                        without it, and stdout is unchanged
@@ -306,7 +337,8 @@ public final class Main {
                   --module-root <dir>  root used to resolve imported module paths (defaults
                                        to the entry file's directory, or the current directory)
                   --dap                Debug Adapter Protocol server on stdio (for IDEs;
-                                       the script arrives via the DAP launch request)
+                                       the script arrives via the DAP launch request).
+                                       --show-shell and --show-result apply to that script
                   -v, --version        print version and exit
                   -h, --help           print this help and exit""");
     }

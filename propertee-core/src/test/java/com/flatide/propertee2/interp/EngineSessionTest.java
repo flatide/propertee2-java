@@ -78,6 +78,29 @@ class EngineSessionTest {
         assertEquals(25, echoed);
     }
 
+    /**
+     * 0.58.0: the result of the last snippet, as a host reports a run's — its top-level return,
+     * else the result global, else {} — which is not the echoed value, and is each snippet's own.
+     */
+    @Test void resultIsTheLastSnippetsAsAHostReportsARun() {
+        Engine.Session s = session();
+        assertEquals(Map.of(), s.result());                        // nothing has run
+        assertEquals(5, s.eval("x = 5\nx"));                       // echoed ...
+        assertEquals(Map.of(), s.result());                        // ... but no result: no return, no global
+        assertEquals(List.of(1, "a"), s.eval("return [1, \"a\"]"));
+        assertEquals(List.of(1, "a"), s.result());
+        assertNull(s.eval("y = 1"));
+        assertEquals(Map.of(), s.result());                        // the earlier snippet's return is not this one's
+        s.eval("result = {\"n\": 2}");
+        assertEquals(Map.of("n", 2), s.result());                  // the session's result global
+        assertEquals(7, s.eval("return 7"));
+        assertEquals(7, s.result());                               // a return comes before the global
+        assertThrows(TeeError.class, () -> s.eval("nope + 1"));
+        assertEquals(Map.of("n", 2), s.result());                  // a snippet that failed returned nothing
+        assertSame(JsonNull.NULL, s.eval("return null"));
+        assertSame(JsonNull.NULL, s.result());
+    }
+
     @Test void loadTimeRejectionAppliesPerSnippet() {
         Engine engine = new Engine().setIgnoredFunctions(Set.of("ENV"));
         Engine.Session s = engine.session(Map.of(), out::add, err::add);

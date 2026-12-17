@@ -40,11 +40,18 @@ import java.util.function.Function;
  * arming a step first when asked.
  *
  * <p>Kept minimal by design: the main logical thread plus the currently paused {@code multi}
- * worker are exposed through DAP (monitor iterations never stop), flat variables (values in
- * display form), breakpoints verified optimistically (a line with no statement simply never
+ * worker are exposed through DAP (monitor iterations never stop), flat variables (values as
+ * JSON, {@link Main#show}), breakpoints verified optimistically (a line with no statement simply never
  * fires), no pause request (a running script is interrupted only by disconnect, which ends the
  * process — the adapter owns it). {@code noDebug} runs without a handler: breakpoints and
  * {@code debug} statements are no-ops, exactly like plain script mode.
+ *
+ * <p>{@code --show-shell} and {@code --show-result} (0.58.0) come from the command line the server
+ * was started with, not from the launch request — an IDE keeps them among the runtime's arguments,
+ * where its plain run finds them too. With the first, what {@code SHELL} commands print goes out
+ * as {@code stderr} output events while they run, where script mode writes it to stderr; with the
+ * second, the script's result follows its output as one more {@code stdout} line, as in script
+ * mode.
  */
 final class Dap {
 
@@ -54,7 +61,8 @@ final class Dap {
 
     private final InputStream in;
     private final OutputStream out;
-    private final SimpleTaskRunner taskRunner = new SimpleTaskRunner();
+    private final SimpleTaskRunner taskRunner;
+    private final boolean showResult;
     private final BlockingQueue<Cmd> cmds = new LinkedBlockingQueue<>();
 
     private int seq = 1;
@@ -69,8 +77,44 @@ final class Dap {
     private volatile boolean exitAfterReply;
 
     Dap(InputStream in, OutputStream out) {
+        this(in, out, false, false);
+    }
+
+    Dap(InputStream in, OutputStream out, boolean showShell, boolean showResult) {
         this.in = in;
         this.out = out;
+        this.taskRunner = new SimpleTaskRunner(showShell ? new ShellOutput() : null);
+        this.showResult = showResult;
+    }
+
+    /**
+     * Where {@code --show-shell} sends what SHELL commands print: the runner writes whole lines
+     * and flushes, and each flush becomes a {@code stderr} output event. The bytes are the
+     * commands', read as UTF-8; a character a long line was cut inside waits for its other bytes.
+     */
+    private final class ShellOutput extends OutputStream {
+        private final java.io.ByteArrayOutputStream pending = new java.io.ByteArrayOutputStream();
+
+        @Override public synchronized void write(int b) { pending.write(b); }
+
+        @Override public synchronized void write(byte[] b, int off, int len) { pending.write(b, off, len); }
+
+        @Override public synchronized void flush() {
+            byte[] bytes = pending.toByteArray();
+            int end = bytes.length;
+            // a UTF-8 character still missing bytes: its lead byte is within the last three
+            for (int i = bytes.length - 1; i >= 0 && i >= bytes.length - 3; i--) {
+                int b = bytes[i] & 0xFF;
+                if ((b & 0xC0) == 0x80) continue;                       // a continuation byte: look further back
+                int needed = b >= 0xF0 ? 4 : b >= 0xE0 ? 3 : b >= 0xC0 ? 2 : 1;
+                if (i + needed > bytes.length) end = i;
+                break;
+            }
+            if (end == 0) return;
+            pending.reset();
+            pending.write(bytes, end, bytes.length - end);
+            output("stderr", new String(bytes, 0, end, StandardCharsets.UTF_8));
+        }
     }
 
     /** Read-dispatch loop; returns at EOF or after a disconnect/terminate reply. */
@@ -157,7 +201,7 @@ final class Dap {
                     try {
                         Object value = query(f -> f.eval(expr));
                         respond(request, map(
-                                "result", value == null ? "" : TeeFormat.display(value),
+                                "result", value == null ? "" : Main.show(value),
                                 "variablesReference", 0));
                     } catch (RuntimeException e) {
                         respond(request, null, false, evalError(e));
@@ -230,6 +274,16 @@ final class Dap {
         try {
             String source = Files.readString(Path.of(programPath), StandardCharsets.UTF_8);
             session.eval(source);
+            if (showResult) {
+                // --show-result: the line script mode prints after the output (Main.run)
+                String problem = Main.resultProblem(session.result());
+                if (problem != null) {
+                    output("stderr", problem + "\n");
+                    exitCode = 1;
+                } else {
+                    output("stdout", TeeFormat.json(session.result()) + "\n");
+                }
+            }
         } catch (IOException e) {
             output("stderr", "propertee2: cannot read " + programPath + ": " + e.getMessage() + "\n");
             exitCode = 1;
@@ -240,6 +294,7 @@ final class Dap {
             // script runtime error: normal output, and exit 1 as in script mode (spec v0.37.0);
             // reported already when an `onerror` handler ran
             if (e.handler() == null) output("stdout", "Runtime error: " + e.positioned() + "\n");
+            else if (showResult) output("stdout", TeeFormat.json(e.handler().value()) + "\n");
             exitCode = 1;
         } catch (DebugQuit ignored) {
             // aborted from the debugger (disconnect while paused)
@@ -353,7 +408,7 @@ final class Dap {
         if (ref != 1002) {
             for (var ret : f.returns()) {
                 out.add(map("name", "(return) " + ret.function(),
-                        "value", TeeFormat.display(ret.value()), "variablesReference", 0));
+                        "value", Main.show(ret.value()), "variablesReference", 0));
             }
         }
         return renderVars(out, ref == 1002 ? f.globals() : f.locals());
@@ -365,7 +420,7 @@ final class Dap {
 
     private static List<Object> renderVars(List<Object> out, Map<String, Object> vars) {
         for (Map.Entry<String, Object> e : vars.entrySet()) {
-            out.add(map("name", e.getKey(), "value", TeeFormat.display(e.getValue()), "variablesReference", 0));
+            out.add(map("name", e.getKey(), "value", Main.show(e.getValue()), "variablesReference", 0));
         }
         return out;
     }

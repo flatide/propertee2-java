@@ -255,6 +255,10 @@ public final class Interpreter {
      */
     public Object runSnippet(RootContext root, boolean pauseAtEntry) {
         resetStepState();
+        // a top-level `return` is this snippet's own: one an earlier snippet of the session hit
+        // says nothing about how this one ends (Engine.Session.result)
+        hasExplicitReturn = false;
+        returnValue = Values.emptyObject();
         entryPausePending = pauseAtEntry && debugHandler != null;
         entrySourceId = sourceId(root);
         Object[] echo = new Object[1];

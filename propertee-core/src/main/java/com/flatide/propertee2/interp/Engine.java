@@ -344,6 +344,19 @@ public final class Engine {
         public Map<String, Object> globals() { return interp.globals(); }
 
         /**
+         * What the last {@link #eval} left for its host, as {@link Outcome#result} gives it for a
+         * whole run (0.58.0 — {@code --show-result} under {@code -i} and {@code --dap}): the value
+         * of the snippet's top-level {@code return}, else the session's {@code result} global,
+         * else the empty object. Not the value {@link #eval} returns to be echoed, which is also a
+         * trailing bare expression's.
+         */
+        public Object result() {
+            if (interp.hasExplicitReturn()) return interp.returnValue();
+            Map<String, Object> globals = interp.globals();
+            return globals.containsKey("result") ? Values.materialize(globals.get("result")) : Values.emptyObject();
+        }
+
+        /**
          * Attach a {@link DebugHandler} (host API, 0.22.0): {@code debug} statements in snippets
          * become breakpoints on the main logical thread and {@code multi} workers (monitor
          * iterations stay excluded) — the handler runs on the paused fiber and the snippet resumes

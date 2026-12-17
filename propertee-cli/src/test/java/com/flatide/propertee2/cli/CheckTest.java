@@ -185,7 +185,7 @@ class CheckTest {
 
     @Test void helpShowsTheOption() {
         Run help = main("--check", "-h");
-        assertTrue(help.out().contains("[-i | --result-only | --show-result | --check]"), help.out());
+        assertTrue(help.out().contains("[--show-result] [-i | --result-only | --check]"), help.out());
         assertTrue(help.out().contains("  --check              check the script without running it"), help.out());
     }
 }

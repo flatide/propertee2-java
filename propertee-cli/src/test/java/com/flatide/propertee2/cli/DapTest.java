@@ -84,7 +84,12 @@ class DapTest {
         int seq = 1;
 
         Client() throws IOException {
-            Dap dap = new Dap(clientToServer.source, serverToClient.sink);
+            this(false, false);
+        }
+
+        /** A server started as {@code propertee2 [--show-shell] [--show-result] --dap}. */
+        Client(boolean showShell, boolean showResult) throws IOException {
+            Dap dap = new Dap(clientToServer.source, serverToClient.sink, showShell, showResult);
             Thread server = new Thread(() -> {
                 try { dap.run(); } catch (IOException ignored) { }
             }, "dap-server");
@@ -231,6 +236,114 @@ class DapTest {
                 assertEquals(List.of(), c.stderr);
             }
         });
+    }
+
+    /**
+     * 0.58.0: variables and evaluated expressions are shown as JSON — a string in quotes, an
+     * object as a script writes it — not in PRINT's display form ({ "test": 'hello' }).
+     */
+    @SuppressWarnings("unchecked")
+    @Test void valuesAreShownAsJson() throws Exception {
+        String program = tempScript("""
+                function wrap(s) do
+                    return {"wrapped": s}
+                end
+                a = {"test": "hello", "list": [1, "two"]}
+                s = "text"
+                e = {}
+                n = null
+                w = wrap(s)
+                PRINT(a)
+                """);
+        assertTimeoutPreemptively(Duration.ofSeconds(15), () -> {
+            try (Client c = new Client()) {
+                c.start(program, Map.of(), List.of(8));
+                c.event("stopped");
+
+                c.request("variables", Map.of("variablesReference", 1002));
+                List<Map<String, Object>> globals =
+                        (List<Map<String, Object>>) Client.body(c.response("variables")).get("variables");
+                Map<String, Object> byName = new LinkedHashMap<>();
+                for (Map<String, Object> v : globals) byName.put((String) v.get("name"), v.get("value"));
+                assertEquals("{\"test\":\"hello\",\"list\":[1,\"two\"]}", byName.get("a"));
+                assertEquals("\"text\"", byName.get("s"));
+                assertEquals("{}", byName.get("e"));
+                assertEquals("null", byName.get("n"));
+
+                c.request("evaluate", Map.of("expression", "a", "context", "hover"));
+                assertEquals("{\"test\":\"hello\",\"list\":[1,\"two\"]}", Client.body(c.response("evaluate")).get("result"));
+                c.request("evaluate", Map.of("expression", "s + \"!\"", "context", "repl"));
+                assertEquals("\"text!\"", Client.body(c.response("evaluate")).get("result"));
+                c.request("evaluate", Map.of("expression", "LEN(a.list)", "context", "repl"));
+                assertEquals("2", Client.body(c.response("evaluate")).get("result"));
+
+                // stepping over the call shows what it returned, the same way
+                c.request("next", Map.of("threadId", 1));
+                c.response("next");
+                c.event("stopped");
+                c.request("variables", Map.of("variablesReference", 1001));
+                List<Map<String, Object>> locals =
+                        (List<Map<String, Object>>) Client.body(c.response("variables")).get("variables");
+                assertEquals("(return) wrap", locals.get(0).get("name"));
+                assertEquals("{\"wrapped\":\"text\"}", locals.get(0).get("value"));
+
+                c.request("disconnect", Map.of());
+                c.response("disconnect");
+            }
+        });
+    }
+
+    /** {@code propertee2 --show-shell --dap}: what SHELL commands print goes out while they run. */
+    @Test void showShellSendsCommandOutputAsStderrEvents() throws Exception {
+        String program = tempScript("""
+                r = SHELL("echo one; echo 둘; echo three >&2")
+                PRINT(r.ok)
+                """);
+        assertTimeoutPreemptively(Duration.ofSeconds(20), () -> {
+            try (Client c = new Client(true, false)) {
+                c.start(program, Map.of("noDebug", true), null);
+                c.event("terminated");
+                assertEquals(List.of("true\n"), c.stdout);                 // the script's output is the same
+                String shown = String.join("", c.stderr);
+                assertTrue(shown.contains("one\n") && shown.contains("둘\n") && shown.contains("three\n"), shown);
+            }
+            try (Client c = new Client()) {                               // without the option, nothing of it
+                c.start(program, Map.of("noDebug", true), null);
+                c.event("terminated");
+                assertEquals(List.of("true\n"), c.stdout);
+                assertEquals(List.of(), c.stderr);
+            }
+        });
+    }
+
+    /** {@code propertee2 --show-result --dap}: the script's result follows its output, as in script mode. */
+    @Test void showResultFollowsTheOutput() throws Exception {
+        String returns = tempScript("PRINT(\"hi\")\nreturn {\"ok\": true, \"name\": \"x\"}\n");
+        String global = tempScript("result = [1, 2]\n");
+        String neither = tempScript("PRINT(\"only output\")\n");
+        String handled = tempScript("onerror e do\n    return {\"failed\": true}\nend\nnope + 1\n");
+        String fails = tempScript("PRINT(\"before\")\nnope + 1\n");
+        assertTimeoutPreemptively(Duration.ofSeconds(20), () -> {
+            assertEquals(List.of("hi\n", "{\"ok\":true,\"name\":\"x\"}\n"), resultRun(returns, true, 0));
+            assertEquals(List.of("[1,2]\n"), resultRun(global, true, 0));
+            assertEquals(List.of("only output\n", "{}\n"), resultRun(neither, true, 0));
+            assertEquals(List.of("Runtime error: Runtime Error at line 4:1: Variable 'nope' is not defined\n",
+                    "{\"failed\":true}\n"), resultRun(handled, true, 1));
+            assertEquals(List.of("before\n", "Runtime error: Runtime Error at line 2:1: Variable 'nope' is not defined\n"),
+                    resultRun(fails, true, 1));
+            assertEquals(List.of("hi\n"), resultRun(returns, false, 0));     // without the option
+        });
+    }
+
+    /** One run to its end: the stdout output events, after checking the exit code. */
+    private static List<String> resultRun(String program, boolean showResult, int exitCode) throws IOException {
+        try (Client c = new Client(false, showResult)) {
+            c.start(program, Map.of(), null);
+            assertEquals(exitCode, Client.body(c.event("exited")).get("exitCode"));
+            c.event("terminated");
+            assertEquals(List.of(), c.stderr);
+            return c.stdout;
+        }
     }
 
     @Test void debugStatementStopsAndNextSteps() throws Exception {

@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.58.0
+
+**The debugger front ends catch up with script mode: `--show-shell` under `--dap`, `--show-result`
+under `-i` and `--dap`, and values shown as JSON.** No language change (191 conformance fixtures).
+
+- **`propertee2 --show-shell --dap`.** What `SHELL` commands print goes out while they run, as
+  `output` events of category `stderr` — the place script mode's stderr has in a DAP client. Until
+  now the DAP server ignored the option, so a debugged script showed a command's output only when
+  the script printed it. What `SHELL` returns and the script's own output are the same either way.
+- **`--show-result` under `-i`, in the REPL, and under `--dap`.** A script the session runs — the
+  `-i` one, `:run`, `:debug`, or the one a DAP client launches — is followed by its result as one
+  line of JSON, the line script mode prints: the top-level `return` value, else the `result`
+  global, else `{}`; after a failure, the value an `onerror` handler returned, when one ran. In
+  the REPL the line takes the place of the script's echo; typed input is echoed as before. Until
+  now the option was refused with `-i` and ignored under `--dap`. It still does not go with
+  `--result-only` or `--check`, and the usage error says so:
+  `--show-result cannot be combined with --result-only or --check`.
+- **Both options are read from the command line `--dap` is on**, not from the launch request: an
+  IDE keeps them among the runtime's arguments (`propertee.runtime.args` in the VS Code
+  extension), where its plain run of the script finds them too. `--dap` is now parsed like the
+  other options instead of ending the parse, so an unknown option after it is a usage error.
+- **A value a person asks for is shown as JSON.** The REPL's echo, the `debug>` prompt's,
+  `:vars`, `:globals`, `f returned ...`, and the DAP server's `evaluate` results and variable
+  values were in the form `PRINT` gives a value — a string bare, and single quotes around one
+  inside an array or an object, so `a = {"test": "hello"}` came back as `{ "test": 'hello' }`. They
+  are now what a script writes and `JSON_FORMAT` gives: `{"test":"hello"}`, `"hello"`, `[1,"two"]`.
+  `PRINT` and `TO_STRING` are the language's and are unchanged. `{}` is still not echoed.
+- **Host API: `Engine.Session.result()`** — what the last `eval` left for its host, as
+  `Engine.Outcome.result()` gives it for a whole run. A top-level `return` is now each snippet's
+  own: one an earlier snippet of the session hit no longer counts for a later one.
+- The usage line reads `[--show-shell] [--show-result] [-i | --result-only | --check]`. The Rust
+  runtime's CLI, which mirrors this one's texts, has not caught up.
+- Tests: `DapTest` (values as JSON, `--show-shell` events, `--show-result` after the output, after
+  a handled failure and after a plain one), `ReplTest` (echo, the debugger's displays,
+  `--show-result` for each script a session runs), `CliTest` (`-i --show-result`),
+  `EngineSessionTest` (`result()`).
+
 ## 0.57.0
 
 **Spec v0.43.0 — file encodings: text files that are not UTF-8.** No grammar change (191

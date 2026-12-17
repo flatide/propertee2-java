@@ -246,7 +246,20 @@ class CliTest {
             Files.deleteIfExists(f);
         }
         String help = runMainStreams("", "--help").out();
-        assertEquals(true, help.contains("[-i | --result-only | --show-result | --check]"), help);
+        assertEquals(true, help.contains("[--show-result] [-i | --result-only | --check]"), help);
         assertEquals(true, help.contains("  --show-result        run as usual, then print the script's result"), help);
+    }
+
+    /** 0.58.0: under -i the script the session runs is followed by its result, and the REPL goes on. */
+    @Test void showResultGoesWithInteractive() throws IOException {
+        Path f = Files.createTempFile("cli", ".tee");
+        Files.writeString(f, "PRINT(\"hi\")\nresult = {\"n\": 1}\n");
+        try {
+            assertEquals(new Run(0, "hi\n", ""), runMainStreams("", "-i", f.toString()));
+            assertEquals(new Run(0, "hi\n{\"n\":1}\n", ""), runMainStreams("", "-i", "--show-result", f.toString()));
+            assertEquals(new Run(0, "hi\n{\"n\":1}\n2\n", ""), runMainStreams("result.n + 1\n", "--show-result", "-i", f.toString()));
+        } finally {
+            Files.deleteIfExists(f);
+        }
     }
 }

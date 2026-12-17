@@ -26,7 +26,8 @@ import java.util.Map;
  * input</i> (an unclosed {@code if}/{@code loop}/{@code function} block, a dangling operator) opens
  * a continuation — lines accumulate until the buffer parses; a blank line abandons the attempt and
  * reports the syntax error. The value of a trailing bare expression (or a top-level {@code return})
- * is echoed in {@code PRINT} display form; the empty object {@code {}} — the language's "absence" —
+ * is echoed as JSON ({@link Main#show} — the {@code PRINT} display form until 0.58.0); the empty
+ * object {@code {}} — the language's "absence" —
  * is not echoed. Script runtime errors print the same {@code Runtime error:} line as script mode
  * and the session continues. Prompts and the banner appear only when stdin is a terminal, so piped
  * input produces clean output.
@@ -54,6 +55,10 @@ import java.util.Map;
  * shows the lines around the paused one and {@code :list all} the whole source, with {@code >} on
  * the paused line. The source is the one the paused statement is in — the script, an imported
  * module, or the input a function was typed in.
+ *
+ * <p>{@code --show-result} (0.58.0): a script the session runs — the {@code -i} one, {@code :run},
+ * {@code :debug} — is followed by its result as one line of JSON, the line script mode prints,
+ * in place of the echo. Typed input is echoed as ever.
  */
 final class Repl {
     private Repl() {}
@@ -86,11 +91,19 @@ final class Repl {
                     BufferedReader in, PrintStream out, PrintStream err,
                     boolean interactive, String version, String preload,
                     Path moduleRoot, boolean showShell) throws IOException {
+        run(props, args, in, out, err, interactive, version, preload, moduleRoot, showShell, false);
+    }
+
+    /** {@code showResult}: a script the session runs is followed by its result, as script mode prints it. */
+    static void run(Map<String, Object> props, java.util.List<String> args,
+                    BufferedReader in, PrintStream out, PrintStream err,
+                    boolean interactive, String version, String preload,
+                    Path moduleRoot, boolean showShell, boolean showResult) throws IOException {
         // SHELL works in the REPL too (0.19.0): the same in-process SimpleTaskRunner as script mode.
         com.flatide.propertee2.task.SimpleTaskRunner taskRunner =
                 new com.flatide.propertee2.task.SimpleTaskRunner(showShell ? err : null);
         try {
-            run(props, args, taskRunner, in, out, err, interactive, version, preload, moduleRoot);
+            run(props, args, taskRunner, in, out, err, interactive, version, preload, moduleRoot, showResult);
         } finally {
             taskRunner.shutdown();
         }
@@ -100,7 +113,7 @@ final class Repl {
                             com.flatide.propertee2.task.SimpleTaskRunner taskRunner,
                             BufferedReader in, PrintStream out, PrintStream err,
                             boolean interactive, String version, String preload,
-                            Path moduleRoot) throws IOException {
+                            Path moduleRoot, boolean showResult) throws IOException {
         String sourceId = preload == null ? "<memory>" : Path.of(preload).toAbsolutePath().normalize().toString();
         Engine.Session session = new Engine().setTaskRunner(taskRunner).setArgs(args)
                 .setSourceId(sourceId)
@@ -114,7 +127,7 @@ final class Repl {
             out.println("propertee2 " + version + " REPL — :help for commands, :exit or Ctrl-D to quit");
         }
         if (preload != null) {
-            runFile(session, preload, out, err, false);
+            runFile(session, preload, out, err, false, showResult);
         }
         String lastLoaded = preload;                           // :run/:debug/:list default target
 
@@ -139,7 +152,8 @@ final class Repl {
                             ProperTee REPL. Statements run as typed; globals and functions persist.
                             An unclosed block (if/loop/function ... end) continues on the next line;
                             a blank line abandons an unfinished input. The value of a trailing bare
-                            expression is echoed ({} is not). A debug statement opens the debugger.
+                            expression is echoed as JSON ({} is not). A debug statement opens the
+                            debugger.
                               :help          this help
                               :load <file>   load a script for :run/:debug/:list without running it
                               :run [file]    run a script in this session (defaults to the loaded one)
@@ -174,7 +188,7 @@ final class Repl {
                                 + (pauseAtEntry ? ":debug" : ":run") + " [file]");
                     } else {
                         lastLoaded = path;
-                        runFile(session, path, out, err, pauseAtEntry);
+                        runFile(session, path, out, err, pauseAtEntry, showResult);
                     }
                     continue;
                 }
@@ -205,7 +219,7 @@ final class Repl {
             }
             buffer.setLength(0);
 
-            evalAndReport(session, snippet, out);
+            evalAndReport(session, snippet, out, err, false, false);
         }
     }
 
@@ -281,10 +295,10 @@ final class Repl {
      * into it.
      */
     private static void runFile(Engine.Session session, String path, PrintStream out, PrintStream err,
-                                boolean pauseAtEntry) {
+                                boolean pauseAtEntry, boolean showResult) {
         String source = readAndParse(path, err);
         if (source != null) {
-            evalAndReport(session, source, out, pauseAtEntry);
+            evalAndReport(session, source, out, err, pauseAtEntry, showResult);
         }
     }
 
@@ -309,23 +323,28 @@ final class Repl {
         return source;
     }
 
-    /** Shared eval tail: echo, script-error, and debugger-abort reporting. */
-    private static void evalAndReport(Engine.Session session, String snippet, PrintStream out) {
-        evalAndReport(session, snippet, out, false);
-    }
-
-    /** Shared eval tail with an optional entry pause ({@code :debug}). */
-    private static void evalAndReport(Engine.Session session, String snippet, PrintStream out,
-                                      boolean pauseAtEntry) {
+    /**
+     * Shared eval tail: echo, script-error, and debugger-abort reporting, with an optional entry
+     * pause ({@code :debug}). With {@code showResult} — a script run under {@code --show-result} —
+     * the run's result takes the echo's place: the line script mode prints, {@code {}} included,
+     * and after a failure the value an {@code onerror} handler returned, when one ran.
+     */
+    private static void evalAndReport(Engine.Session session, String snippet, PrintStream out, PrintStream err,
+                                      boolean pauseAtEntry, boolean showResult) {
         try {
             Object echo = session.eval(snippet, pauseAtEntry);
-            if (echo != null && !isEmptyObject(echo)) {
-                out.println(TeeFormat.display(echo));
+            if (showResult) {
+                String problem = Main.resultProblem(session.result());
+                if (problem != null) err.println(problem);
+                else out.println(TeeFormat.json(session.result()));
+            } else if (echo != null && !isEmptyObject(echo)) {
+                out.println(Main.show(echo));
             }
         } catch (TeeError e) {
             // same contract as script mode: a script runtime error is normal output — reported
             // already when the snippet's `onerror` handler ran (spec v0.37.0)
             if (e.handler() == null) out.println("Runtime error: " + e.positioned());
+            else if (showResult) out.println(TeeFormat.json(e.handler().value()));
         } catch (DebugQuit e) {
             out.println("debug: run aborted; session state kept");
         }
@@ -346,7 +365,7 @@ final class Repl {
             position += " in worker " + frame.threadId() + " (" + frame.threadName() + ")";
         }
         for (var ret : frame.returns()) {         // 0.29.0: auto-display crossed return values
-            out.println(ret.function() + " returned " + TeeFormat.display(ret.value()));
+            out.println(ret.function() + " returned " + Main.show(ret.value()));
         }
         switch (frame.reason()) {
             case DEBUG_STATEMENT -> out.println("debug at " + position
@@ -403,7 +422,8 @@ final class Repl {
                         out.println("""
                                 ProperTee debugger — the run is paused before the shown statement.
                                 Bare input evaluates in the paused scope: locals and globals are
-                                readable AND assignable; the trailing expression value is echoed.
+                                readable AND assignable; the trailing expression value is echoed
+                                as JSON.
                                   :c, :continue  resume the run
                                   :n, :next      step to the next statement (over calls)
                                   :s, :step      step into function calls
@@ -442,7 +462,7 @@ final class Repl {
             try {
                 Object echo = frame.eval(snippet);
                 if (echo != null && !isEmptyObject(echo)) {
-                    out.println(TeeFormat.display(echo));
+                    out.println(Main.show(echo));
                 }
             } catch (TeeError e) {
                 out.println("Runtime error: " + e.positioned());
@@ -498,7 +518,7 @@ final class Repl {
             return;
         }
         for (Map.Entry<String, Object> e : vars.entrySet()) {
-            out.println(e.getKey() + " = " + TeeFormat.display(e.getValue()));
+            out.println(e.getKey() + " = " + Main.show(e.getValue()));
         }
     }
 

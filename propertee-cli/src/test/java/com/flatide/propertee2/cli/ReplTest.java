@@ -36,6 +36,84 @@ class ReplTest {
         assertEquals("", r.err());
     }
 
+    /**
+     * 0.58.0: a value a person asked for is shown as JSON — what a script writes — not in the form
+     * PRINT gives it, which left a string bare and put single quotes around one inside a container
+     * ({ "test": 'hello' }).
+     */
+    @Test void valuesAreEchoedAsJson() throws IOException {
+        Run r = repl("a = {\"test\": \"hello\"}\na\n[\"x\", 1, true, 1.5]\n\"str\"\nnull\n{}\n"
+                + "{\"k\": {\"n\": [1, \"two\"]}, \"q\": \"a \\\"b\\\"\"}\nPRINT(a, \"str\")\n");
+        assertEquals("{\"test\":\"hello\"}\n"
+                + "[\"x\",1,true,1.5]\n"
+                + "\"str\"\n"
+                + "null\n"                                              // {} is not echoed; null is
+                + "{\"k\":{\"n\":[1,\"two\"]},\"q\":\"a \\\"b\\\"\"}\n"
+                + "{ \"test\": 'hello' } str\n", r.out());             // PRINT is the language's, and unchanged
+        assertEquals("", r.err());
+    }
+
+    @Test void theDebuggerShowsValuesAsJsonToo() throws IOException {
+        String script = tempScript("""
+                function greet(name, tags) do
+                    return {"hello": name}
+                end
+                g = "top"
+                debug
+                x = greet("Ann", ["a", "b"])
+                PRINT("end")
+                """);
+        // :globals at the debug statement; two steps into greet for :vars and two expressions;
+        // :r steps out and shows what greet returned. The "at line ..." step lines are left out.
+        Run r = replPreload(":globals\n:s\n:s\n:vars\ntags\nname + \"!\"\n:r\n:c\n", script);
+        assertEquals("debug at line 5:1\n"
+                + "g = \"top\"\n"
+                + "name = \"Ann\"\n"
+                + "tags = [\"a\",\"b\"]\n"
+                + "[\"a\",\"b\"]\n"
+                + "\"Ann!\"\n"
+                + "greet returned {\"hello\":\"Ann\"}\n"
+                + "end\n", r.out().replaceAll("(?m)^at line.*\\n", ""));
+        assertEquals("", r.err());
+    }
+
+    /** --show-result in a session (0.58.0): each script it runs is followed by the line script mode prints. */
+    @Test void showResultFollowsEachScriptTheSessionRuns() throws IOException {
+        String returns = tempScript("PRINT(\"one\")\nreturn [1, \"a\"]\n");
+        String global = tempScript("result = {\"n\": 2}\n\"not echoed\"\n");
+        String neither = tempScript("x = 3\nx\n");
+        String handled = tempScript("onerror e do\n    return {\"failed\": e.message}\nend\nnope + 1\n");
+        String fails = tempScript("PRINT(\"before\")\nnope + 1\n");
+        String input = ":run " + global + "\n:run " + handled + "\n:run " + fails + "\n\"typed\"\nx\n";
+
+        ByteArrayOutputStream outBuf = new ByteArrayOutputStream();
+        ByteArrayOutputStream errBuf = new ByteArrayOutputStream();
+        Repl.run(Map.of(), java.util.List.of(), new BufferedReader(new StringReader(input)),
+                new PrintStream(outBuf, true, StandardCharsets.UTF_8),
+                new PrintStream(errBuf, true, StandardCharsets.UTF_8),
+                false, "test", returns, java.nio.file.Path.of("."), false, true);
+        assertEquals("one\n[1,\"a\"]\n"                                   // the -i script: its top-level return
+                + "{\"n\":2}\n"                                          // the result global, not the trailing expression
+                + "Runtime error: Runtime Error at line 4:1: Variable 'nope' is not defined\n"
+                + "{\"failed\":\"Variable 'nope' is not defined\"}\n"    // what the onerror handler returned
+                + "before\nRuntime error: Runtime Error at line 2:1: Variable 'nope' is not defined\n"   // a failure adds nothing
+                + "\"typed\"\n"                                          // typed input is echoed as ever
+                + "Runtime error: Runtime Error at line 1:1: Variable 'x' is not defined\n",
+                outBuf.toString(StandardCharsets.UTF_8));
+        assertEquals("", errBuf.toString(StandardCharsets.UTF_8));
+
+        // a return belongs to the run that made it: the next script, which has none, gives the
+        // result global, and one with neither gives {}
+        outBuf.reset();
+        Repl.run(Map.of(), java.util.List.of(), new BufferedReader(new StringReader(":run " + neither + "\n")),
+                new PrintStream(outBuf, true, StandardCharsets.UTF_8),
+                new PrintStream(errBuf, true, StandardCharsets.UTF_8),
+                false, "test", returns, java.nio.file.Path.of("."), false, true);
+        assertEquals("one\n[1,\"a\"]\n{}\n", outBuf.toString(StandardCharsets.UTF_8));
+        // and without the option a script's trailing expression is echoed, as typed input's is
+        assertEquals("3\n", replPreload("", neither).out());
+    }
+
     @Test void unclosedBlockContinuesUntilEnd() throws IOException {
         Run r = repl("function f(n) do\n    return n * 2\nend\nf(21)\n");
         assertEquals("42\n", r.out());
@@ -51,7 +129,7 @@ class ReplTest {
     @Test void runtimeErrorPrintsAndSessionContinues() throws IOException {
         Run r = repl("nope + 1\n\"still\" + \" alive\"\n");
         assertEquals(true, r.out().startsWith("Runtime error: Runtime Error at line 1:"));
-        assertEquals(true, r.out().endsWith("still alive\n"));
+        assertEquals(true, r.out().endsWith("\"still alive\"\n"));       // a string is echoed as JSON writes it
         assertEquals("", r.err());
     }
 
@@ -74,7 +152,7 @@ class ReplTest {
     @Test void shellWorksOutOfTheBox() throws IOException {
         // 0.19.0: the CLI wires an in-process SimpleTaskRunner, so SHELL succeeds without a host
         Run r = repl("r = SHELL(\"echo from-repl\")\nr.value\n");
-        assertEquals("from-repl\n", r.out());
+        assertEquals("\"from-repl\"\n", r.out());
         assertEquals("", r.err());
     }
 
@@ -162,7 +240,7 @@ class ReplTest {
                 new PrintStream(outBuf, true, StandardCharsets.UTF_8),
                 new PrintStream(errBuf, true, StandardCharsets.UTF_8),
                 false, "test", script);
-        assertEquals("from script: alpha\n42\n", outBuf.toString(StandardCharsets.UTF_8));
+        assertEquals("from script: alpha\n\"42\"\n", outBuf.toString(StandardCharsets.UTF_8));   // _ARGS holds strings
         assertEquals("", errBuf.toString(StandardCharsets.UTF_8));
     }
 

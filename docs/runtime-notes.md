@@ -1,7 +1,7 @@
 # propertee2-java runtime notes
 
 The language is specified in [`LANGUAGE.md`](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md)
-in the ProperTee repository, and this repository keeps no copy of it. propertee2-java 0.57.0
+in the ProperTee repository, and this repository keeps no copy of it. propertee2-java 0.58.0
 implements spec **v0.43.0**; [Spec versions and releases](#spec-versions-and-releases) gives the
 release that implemented each version.
 
@@ -70,6 +70,13 @@ debug-rerun a script). Plain script mode stays a no-op.
 - Since 0.34.0 `:load <file>` only loads: it reads and syntax-checks the script and makes it the
   default for `:run`/`:debug`/`:list` without running it, so breakpoints can be set before the
   first run. `propertee2 -i script.tee` still runs the script first, like `python -i`.
+- Since 0.58.0 a value a person asks for is shown as JSON (`Main.show`, which is
+  `TeeFormat.json`): the REPL's echo and the `debug>` prompt's, `:vars`, `:globals`,
+  `f returned <value>`, and the DAP server's `evaluate` results and variable values. Until then
+  they were in `PRINT`'s display form, `{ "test": 'hello' }`. And `--show-result` works in a
+  session: a script it runs (`-i`, `:run`, `:debug`, a DAP launch) is followed by
+  `Engine.Session.result()` as one line of JSON — the last snippet's top-level `return` value,
+  else the session's `result` global, else `{}`.
 
 ## [Recursion](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#recursion)
 
@@ -279,6 +286,11 @@ exactly as before.
 **0.48.0.** Started with `--show-shell`, the `propertee2` CLI also writes a command's output to
 stderr while the command runs, line by line; what `SHELL` returns is the same. TeeBox shows a
 task's output on the run page.
+
+**0.58.0.** `propertee2 --show-shell --dap` does the same for a debugged script: the DAP server
+hands the task runner a stream whose every flush becomes an `output` event of category `stderr`
+(`Dap.ShellOutput`; a character a long line was cut inside waits for its other bytes). The option
+is the command line's, not the launch request's.
 
 ## [Genuine Results, `FAIL`, and `UNWRAP`](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#genuine-results-fail-and-unwrap)
 
