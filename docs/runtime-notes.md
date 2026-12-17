@@ -1,8 +1,8 @@
 # propertee2-java runtime notes
 
 The language is specified in [`LANGUAGE.md`](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md)
-in the ProperTee repository, and this repository keeps no copy of it. propertee2-java 0.55.0
-implements spec **v0.41.0**; [Spec versions and releases](#spec-versions-and-releases) gives the
+in the ProperTee repository, and this repository keeps no copy of it. propertee2-java 0.56.0
+implements spec **v0.42.0**; [Spec versions and releases](#spec-versions-and-releases) gives the
 release that implemented each version.
 
 These notes say how this runtime carries out the spec: the classes behind a rule, the Java host
@@ -222,6 +222,15 @@ both `PlatformProvider` interfaces, so an existing provider gets them from its o
 `listDirNames` returns entries since 0.37.0 (`List<String>` in 0.36.0) — by default those of
 `listDir(path, pattern)`, whose links are followed.
 
+**0.56.0** (spec v0.42.0). A pattern that holds several is read by `host/NamePattern`:
+`NamePattern.split` gives the patterns — a `,` or `;` separates two unless it follows a backslash
+or stands inside `[...]` or `{...}`, and spaces next to a separator are dropped — and a name
+matches when the path matcher of any one of them matches it. `DirListing` filters the
+`DirectoryStream` with it, and the default `listDir(path, pattern)` of both `PlatformProvider`
+interfaces uses it too. A provider still receives the script's `pattern` string as it is, so one
+that matches names itself reads it with `new NamePattern(pattern)`; a single pattern is read
+exactly as before.
+
 ## [Shell](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#shell)
 
 **0.48.0.** Started with `--show-shell`, the `propertee2` CLI also writes a command's output to
@@ -336,6 +345,7 @@ The release that first implemented each spec version (the details are in
 
 | Spec | propertee2-java |
 | --- | --- |
+| v0.42.0 | 0.56.0 |
 | v0.41.0 | 0.53.0 |
 | v0.40.0 | 0.52.0 |
 | v0.39.0 | 0.51.0 |

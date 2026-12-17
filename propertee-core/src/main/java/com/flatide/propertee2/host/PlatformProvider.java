@@ -3,9 +3,7 @@ package com.flatide.propertee2.host;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
-import java.nio.file.FileSystems;
 import java.nio.file.Path;
-import java.nio.file.PathMatcher;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
@@ -54,8 +52,9 @@ public interface PlatformProvider {
     List<DirEntry> listDir(String path) throws IOException;    // sorted by name ascending
 
     /**
-     * LIST_DIR with a name pattern (spec v0.27.0): the entries whose names match the glob
-     * {@code pattern}, or all of them when it is null. The default filters {@link #listDir(String)}
+     * LIST_DIR with a name pattern (spec v0.27.0): the entries whose names match {@code pattern} —
+     * a glob, or several separated by {@code ,} or {@code ;} (spec v0.42.0; {@link NamePattern}) —
+     * or all of them when it is null. The default filters {@link #listDir(String)}
      * so existing providers keep working; {@code DefaultPlatformProvider} matches while it reads.
      * LIST_DIR without a pattern still calls {@link #listDir(String)}; a provider that restricts
      * paths there overrides this and {@link #listDirNames} too, as it does {@link #readAt}.
@@ -63,10 +62,10 @@ public interface PlatformProvider {
     default List<DirEntry> listDir(String path, String pattern) throws IOException {
         List<DirEntry> all = listDir(path);
         if (pattern == null) return all;
-        PathMatcher matcher = FileSystems.getDefault().getPathMatcher("glob:" + pattern);
+        NamePattern matcher = new NamePattern(pattern);
         List<DirEntry> out = new ArrayList<>();
         for (DirEntry e : all) {
-            if (matcher.matches(Path.of(e.name()))) out.add(e);
+            if (matcher.matches(e.name())) out.add(e);
         }
         return out;
     }

@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.56.0
+
+**Spec v0.42.0 — `LIST_DIR` and `LIST_DIR_NAMES` take several name patterns in one.** No grammar
+change (190 conformance fixtures; `196_list_dir_patterns` new). `pattern` can hold several
+patterns separated by `,` or `;` — `LIST_DIR("/some", "*.txt, *.png")` — and an entry is kept when
+its name matches any one of them, listed once and sorted by name. Until now a script wrote the
+brace form `"*.{txt,png}"`, which fits only patterns that differ in one piece, or listed the
+directory twice.
+
+- **Spaces next to a separator belong to neither pattern**, so `"*.txt, *.png"` reads as
+  `"*.txt,*.png"`; anywhere else a space is a character of the name. Inside `{...}` a comma still
+  separates alternatives and `;` is a character, and inside `[...]` both are characters.
+- **`\,` and `\;` match the characters themselves.** This is the one thing that changes for an
+  existing script: a pattern that used `,` or `;` outside braces and sets to match that character
+  in a name now holds two patterns.
+- **One of them left empty** (`"*.txt,"`, `"a;;b"`) is an error Result,
+  `LIST_DIR() pattern holds an empty pattern: *.txt,`. One that is not well formed is named alone:
+  `LIST_DIR() invalid pattern [a-: Missing ']`. A pattern with `/` is refused whole, as before.
+- **Host API: `host/NamePattern`.** `NamePattern.split(pattern)` gives the patterns and
+  `new NamePattern(pattern).matches(name)` matches a name against any of them, each read by the
+  file system's own glob matcher as a single pattern always was. `DirListing` and the default
+  `listDir(path, pattern)` of both `PlatformProvider` interfaces use it, so TeeBox's provider lists
+  the same way. A provider that overrides `listDir(path, pattern)` and matches names itself still
+  receives the script's string as it is and must read it the same way.
+- Tests: fixture `196_list_dir_patterns`, `NamePatternTest`, `ListDirTest` (both providers list
+  the same; a provider that only lists filters by several patterns).
+
 ## 0.55.0
 
 **`propertee2 --show-result script.tee`: the run as usual, then its result.** No language change.

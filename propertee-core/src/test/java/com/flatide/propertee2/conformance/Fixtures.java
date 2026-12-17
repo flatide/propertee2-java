@@ -135,7 +135,9 @@ public final class Fixtures {
             "192_null_empty_object", "193_error_null_as_object",
             // What every runtime must agree on though no spec version changed it: TO_STRING and a
             // computed key are the value's display text; type errors name types as TYPE_OF does
-            "194_value_text", "195_error_operand_types");
+            "194_value_text", "195_error_operand_types",
+            // spec v0.42.0: several LIST_DIR / LIST_DIR_NAMES name patterns in one (host-injected testDir)
+            "196_list_dir_patterns");
 
     /** Load a fixture's source ({@code <name>.tee}) from the test classpath. */
     public static String source(String name) {

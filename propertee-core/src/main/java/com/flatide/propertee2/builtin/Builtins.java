@@ -1,6 +1,7 @@
 package com.flatide.propertee2.builtin;
 
 import com.flatide.propertee2.host.FileErrors;
+import com.flatide.propertee2.host.NamePattern;
 import com.flatide.propertee2.host.PlatformProvider;
 import com.flatide.propertee2.value.DecimalDigits;
 import com.flatide.propertee2.value.DisplayWidth;
@@ -827,17 +828,22 @@ public final class Builtins {
     /**
      * Why a LIST_DIR / LIST_DIR_NAMES name pattern cannot be used, or null when it can. A pattern
      * is a glob over entry names, so an empty one or one with '/' could never match: an error
-     * Result says so rather than an empty listing.
+     * Result says so rather than an empty listing. It may hold several patterns separated by
+     * ',' or ';' (spec v0.42.0, host/NamePattern); none of them may be empty, and one that is
+     * not well formed is named alone.
      */
     private static String patternProblem(String fn, String pattern) {
         if (pattern.isEmpty()) return fn + "() pattern must not be empty";
         if (pattern.indexOf('/') >= 0) {
             return fn + "() pattern is matched against entry names and cannot contain a slash: " + pattern;
         }
-        try {
-            FileSystems.getDefault().getPathMatcher("glob:" + pattern);
-        } catch (PatternSyntaxException e) {
-            return fn + "() invalid pattern " + pattern + ": " + e.getDescription();
+        for (String one : NamePattern.split(pattern)) {
+            if (one.isEmpty()) return fn + "() pattern holds an empty pattern: " + pattern;
+            try {
+                FileSystems.getDefault().getPathMatcher("glob:" + one);
+            } catch (PatternSyntaxException e) {
+                return fn + "() invalid pattern " + one + ": " + e.getDescription();
+            }
         }
         return null;
     }

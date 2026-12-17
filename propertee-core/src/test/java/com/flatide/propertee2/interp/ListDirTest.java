@@ -194,6 +194,40 @@ class ListDirTest {
                 """, new Engine().run(script, Map.of("d", "/virtual"), provider));
     }
 
+    /** Spec v0.42.0: several patterns in one, read the same by the CLI's provider and by TeeBox's. */
+    @Test void severalPatternsListTheSameThroughBothProviders() throws IOException {
+        for (String name : List.of("a.txt", "b.png", "c.csv", "d,e.txt")) Files.writeString(dir.resolve(name), name);
+        Files.createDirectory(dir.resolve("sub"));
+        String script = """
+                PRINT(UNWRAP(LIST_DIR(d, "*.txt, *.png")))
+                PRINT(UNWRAP(LIST_DIR_NAMES(d, "s*;*.csv;d\\\\,e.*")))
+                PRINT(LIST_DIR_NAMES(d, "*.txt,"))
+                PRINT(LIST_DIR(d, "*.txt;[a-"))
+                """;
+        String expected = """
+                [ { "name": 'a.txt', "type": 'file', "size": 5 }, { "name": 'b.png', "type": 'file', "size": 5 }, { "name": 'd,e.txt', "type": 'file', "size": 7 } ]
+                [ { "name": 'c.csv', "type": 'file' }, { "name": 'd,e.txt', "type": 'file' }, { "name": 'sub', "type": 'dir' } ]
+                { "status": 'error', "ok": false, "value": 'LIST_DIR_NAMES() pattern holds an empty pattern: *.txt,' }
+                { "status": 'error', "ok": false, "value": 'LIST_DIR() invalid pattern [a-: Missing ']' }
+                """;
+        assertEquals(expected, cli(script));
+        assertEquals(expected, teebox(script));
+    }
+
+    @Test void aProviderThatOnlyListsFiltersBySeveralPatterns() {
+        PlatformProvider provider = new OnlyListDir(List.of(
+                new PlatformProvider.DirEntry("a.ice", "file", 1),
+                new PlatformProvider.DirEntry("b.txt", "file", 2),
+                new PlatformProvider.DirEntry("c.tee", "file", 3)));
+        assertEquals("""
+                [ { "name": 'a.ice', "type": 'file', "size": 1 }, { "name": 'c.tee', "type": 'file', "size": 3 } ]
+                [ { "name": 'b.txt', "type": 'file' }, { "name": 'c.tee', "type": 'file' } ]
+                """, new Engine().run("""
+                PRINT(UNWRAP(LIST_DIR(d, "*.ice; *.tee")))
+                PRINT(UNWRAP(LIST_DIR_NAMES(d, "c*,b*")))
+                """, Map.of("d", "/virtual"), provider));
+    }
+
     /**
      * Spec v0.33.0: a file size or time past 32 bits is an integer, so sizes add up from 0 — before,
      * a total over 2 GiB of files under 2 GiB each was "Integer overflow" unless it began at 0.0.

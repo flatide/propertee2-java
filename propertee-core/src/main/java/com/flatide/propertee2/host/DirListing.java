@@ -13,7 +13,8 @@ import java.util.Comparator;
 import java.util.List;
 
 /**
- * LIST_DIR / LIST_DIR_NAMES over the real file system (spec v0.27.0, v0.28.0). Both default
+ * LIST_DIR / LIST_DIR_NAMES over the real file system (spec v0.27.0, v0.28.0; several name patterns
+ * since v0.42.0, {@link NamePattern}). Both default
  * providers — this package's and the v1 {@code platform.DefaultPlatformProvider} that TeeBox
  * extends — list through here, so a directory reads the same under the CLI and under TeeBox.
  */
@@ -22,7 +23,7 @@ public final class DirListing {
     private DirListing() { }
 
     /**
-     * The entries of {@code dir} whose names match the glob {@code pattern} (all when null), sorted
+     * The entries of {@code dir} whose names match {@code pattern} (all when null), sorted
      * by name. Each entry is examined once, following a symbolic link: a link to a file is a "file"
      * with that file's size, a link to a directory a "dir". A link that cannot be followed (its
      * target is missing or inaccessible, or links loop) is a "link" of size 0 instead of failing the
@@ -71,7 +72,9 @@ public final class DirListing {
 
     private static DirectoryStream<Path> open(String dir, String pattern) throws IOException {
         Path d = Path.of(dir);
-        return pattern == null ? Files.newDirectoryStream(d) : Files.newDirectoryStream(d, pattern);
+        if (pattern == null) return Files.newDirectoryStream(d);
+        NamePattern names = new NamePattern(pattern);
+        return Files.newDirectoryStream(d, p -> names.matches(p.getFileName()));
     }
 
     private static PlatformProvider.DirEntry entry(Path p) throws IOException {
