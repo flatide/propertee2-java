@@ -43,25 +43,39 @@ class TextEncodingTest {
         assertEquals("euc-kr", TextEncoding.of("euc-kr").label());      // a message calls it what the script did
     }
 
-    /** The JDK gives the names CP949, CP932 and CP950 to IBM's code pages; a script means Windows'. */
+    /** The JDK gives the name CP949 to IBM's code page; a script means Windows'. */
     @Test void cp949IsTheWindowsCodePage() throws IOException {
         TextEncoding cp949 = TextEncoding.of("CP949");
         assertEquals("\\", cp949.decode(bytes(0x5C)));                  // IBM's 949 reads a won sign here
         assertArrayEquals(bytes(0x8C, 0x63), cp949.encode("똠"));         // a syllable Windows added to EUC-KR
         assertArrayEquals(cp949.encode("똠방각하"), TextEncoding.of("ms949").encode("똠방각하"));
         assertEquals("한글", cp949.decode(TextEncoding.of("EUC-KR").encode("한글")));   // it holds all of EUC-KR
-        assertEquals(Charset.forName("windows-31j"), TextEncoding.of("cp932").charset());
-        assertEquals(Charset.forName("x-windows-950"), TextEncoding.of("CP950").charset());
+        assertEquals(Charset.forName("x-windows-949"), cp949.charset());
+        assertEquals(Charset.forName("x-windows-949"), TextEncoding.of("ms949").charset());
     }
 
-    @Test void onlyEncodingsThatWriteAsciiAsAscii() {
-        for (String name : List.of("UTF-16", "UTF-16LE", "utf-16be", "UTF-32", "IBM037", "ISO-2022-KR", "ISO-2022-JP",
-                "x-IBM949", "", " EUC-KR", "no-such-encoding", "한글")) {
+    /** The list is closed (spec v0.44.0): the JDK knows many more charsets and names, and none is taken. */
+    @Test void noOtherEncodingAndNoOtherNameIsTaken() {
+        // other encodings, whether or not they keep ASCII as it is
+        for (String name : List.of("Shift_JIS", "EUC-JP", "GBK", "GB18030", "Big5", "ISO-8859-15", "ISO-8859-2",
+                "windows-1251", "windows-1250", "KOI8-R", "CP932", "CP950", "x-IBM949", "UTF-16", "UTF-16LE",
+                "utf-16be", "UTF-32", "IBM037", "ISO-2022-KR", "ISO-2022-JP")) {
+            assertNull(TextEncoding.of(name), name);
+            assertTrue(Charset.isSupported(name), name);            // the JDK has it; the language does not
+        }
+        // the JDK's other names for the six
+        for (String name : List.of("unicode-1-1-utf-8", "us", "646", "ISO646-US", "l1", "latin-1", "ISO8859-1",
+                "ISO8859_1", "8859_1", "IBM819", "cp819", "ibm-1252", "cp5348", "euckr", "euc_kr", "ksc5601",
+                "ks_c_5601-1987", "5601", "windows-949", "x-windows-949", "ms_949", "Cp1252 ")) {
             assertNull(TextEncoding.of(name), name);
         }
-        for (String name : List.of("Shift_JIS", "EUC-JP", "GBK", "GB18030", "Big5", "ISO-8859-15", "windows-1251", "KOI8-R")) {
-            assertNotNull(TextEncoding.of(name), name);
+        for (String name : List.of("", " EUC-KR", "EUC-KR ", "no-such-encoding", "한글", "UTF_8", "utf 8")) {
+            assertNull(TextEncoding.of(name), name);
         }
+        // letter case is ASCII's: a character that only Unicode case mapping turns into a letter is not one
+        assertNull(TextEncoding.of("a\u017Fcii"));                  // long s, whose upper case is S
+        assertNull(TextEncoding.of("lat\u0131n1"));                 // dotless i, whose upper case is I
+        assertNotNull(TextEncoding.of("LaTiN1"));
     }
 
     @Test void bytesThatAreNotValidNameTheirLine() throws IOException {

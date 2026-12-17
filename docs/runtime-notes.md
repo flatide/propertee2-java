@@ -1,8 +1,8 @@
 # propertee2-java runtime notes
 
 The language is specified in [`LANGUAGE.md`](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md)
-in the ProperTee repository, and this repository keeps no copy of it. propertee2-java 0.58.0
-implements spec **v0.43.0**; [Spec versions and releases](#spec-versions-and-releases) gives the
+in the ProperTee repository, and this repository keeps no copy of it. propertee2-java 0.59.0
+implements spec **v0.44.0**; [Spec versions and releases](#spec-versions-and-releases) gives the
 release that implemented each version.
 
 These notes say how this runtime carries out the spec: the classes behind a rule, the Java host
@@ -216,17 +216,17 @@ this run's own `WRITE_FILE`/`WRITE_LINES`/`WRITE_JSON_FILE`/`DELETE_FILE` per pa
 
 ## [File encodings](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#file-encodings)
 
-**0.57.0** (spec v0.43.0). `value/TextEncoding` is the encoding a call names: `TextEncoding.of(name)`
-resolves it with `Charset.forName`, so beyond the six names of the spec this runtime takes every
-charset of its JDK that writes ASCII as ASCII — `Shift_JIS`, `EUC-JP`, `GBK`, `GB18030`, `Big5`,
-the `ISO-8859` and `windows-125x` families, `KOI8-R` and so on, about a hundred — by any of the
-JDK's aliases. The check is made on the charset itself (all 128 ASCII characters must encode to
-their own byte and decode back), which leaves out UTF-16, UTF-32, EBCDIC and the ISO-2022 family.
-Three names are not the JDK's: it gives `CP949`, `CP932` and `CP950` to IBM's code pages of those
-numbers — its `Cp949` reads the byte 0x5C as a won sign and lacks the Hangul syllables Windows
-added — so they are mapped to `x-windows-949`, `windows-31j` and `x-windows-950`, which is what
-the names mean everywhere else. The Korean and other East Asian charsets come from the JDK's
-`jdk.charsets` module; on a runtime image built without it they are unsupported encodings.
+**0.57.0** (spec v0.43.0), **closed in 0.59.0** (spec v0.44.0). `value/TextEncoding` is the
+encoding a call names. `TextEncoding.of(name)` looks the name up, with a-z read as A-Z, in a table
+of the spec's eleven names and takes nothing else: the JDK has about a hundred more charsets that
+keep ASCII as it is and dozens of aliases for these six, and none of them is an encoding of the
+language (0.57.0 and 0.58.0 resolved the name with `Charset.forName` and took them all). Each of
+the eleven maps to a JDK charset by its canonical name. Two are not the JDK's own for that
+charset: it gives `CP949` to IBM's code page of that number — its `Cp949` reads the byte 0x5C as a
+won sign and lacks the Hangul syllables Windows added — so `CP949` and `MS949` map to
+`x-windows-949`, which is what the names mean everywhere else. `EUC-KR` and `x-windows-949` come
+from the JDK's `jdk.charsets` module; on a runtime image built without it they are unsupported
+encodings.
 
 Decoding and encoding are strict (`CodingErrorAction.REPORT`) and report a
 `TextEncoding.Mismatch` (an `IOException`): `decode(bytes)` with the first line that is not valid,
@@ -400,6 +400,7 @@ The release that first implemented each spec version (the details are in
 
 | Spec | propertee2-java |
 | --- | --- |
+| v0.44.0 | 0.59.0 |
 | v0.43.0 | 0.57.0 |
 | v0.42.0 | 0.56.0 |
 | v0.41.0 | 0.53.0 |

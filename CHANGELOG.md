@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.59.0
+
+**Spec v0.44.0 — file encodings: the list is closed.** No grammar change (191 conformance
+fixtures; `197_file_encodings` extended). Spec v0.43.0 let a runtime know more encodings than the
+six every runtime knows, and this one did: every charset of its JDK that keeps ASCII as it is,
+under any of the JDK's aliases. The Rust runtime and the JavaScript playground took other sets,
+so which names a script could use depended on where it ran.
+
+- **Behavior change: the six encodings are the only ones, under the spec's eleven names** —
+  `UTF-8`/`UTF8`, `US-ASCII`/`ASCII`, `ISO-8859-1`/`LATIN1`, `windows-1252`/`CP1252`, `EUC-KR`,
+  `CP949`/`MS949`, in any letter case. A name 0.57.0 and 0.58.0 took and this release does not is
+  the error it is for any unknown name, `READ_FILE() unsupported encoding 'Shift_JIS'` (from
+  `FILE_LINES`, a runtime error):
+  - another encoding — `Shift_JIS`, `EUC-JP`, `GBK`, `GB18030`, `Big5`, the other `ISO-8859` and
+    `windows-125x` code pages, `KOI8-R`, `CP932`, `CP950` and so on;
+  - another name for one of the six — `l1`, `ISO8859-1`, `8859_1`, `euckr`, `euc_kr`, `ksc5601`,
+    `ks_c_5601-1987`, `windows-949`, `x-windows-949`, `ibm-1252`, `646` and the JDK's other
+    aliases.
+  A file in an encoding that is not in the list is still read and written back byte for byte as
+  `ISO-8859-1`.
+- Letter case is ASCII's: `latin1` and `LaTiN1` are `LATIN1`, and a character that only Unicode
+  case mapping turns into a letter (`ſ`, `ı`) is not one.
+- Host API: `TextEncoding.of(name)` returns null for every name outside the list.
+- Tests: fixture 197 (ten more names that are not taken), `TextEncodingTest`
+  (`noOtherEncodingAndNoOtherNameIsTaken`: charsets the JDK has, the JDK's aliases of the six,
+  near misses, letter case).
+
 ## 0.58.0
 
 **The debugger front ends catch up with script mode: `--show-shell` under `--dap`, `--show-result`
