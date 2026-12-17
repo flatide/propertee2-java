@@ -2,6 +2,7 @@ package com.flatide.propertee2.interpreter;
 
 import com.flatide.propertee2.host.PlatformProvider.DirEntry;
 import com.flatide.propertee2.host.PlatformProvider.FileStat;
+import com.flatide.propertee2.value.TextEncoding;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -20,7 +21,9 @@ import java.util.Map;
  *   <li>v1 platform impls signal file errors with unchecked {@code RuntimeException} ("File not found:",
  *       "Failed to read file:", ...). The engine's file builtins only turn {@code IOException} into a
  *       script-level {@code Result.error}, so each file op translates {@code RuntimeException -> IOException}
- *       here (otherwise a missing file would fail the whole run instead of the builtin).</li>
+ *       here (otherwise a missing file would fail the whole run instead of the builtin). One whose cause is
+ *       a {@link TextEncoding.Mismatch} — a file that is not valid UTF-8 — is passed on as that, so the
+ *       builtin reports it the way the spec words it (v0.43.0).</li>
  * </ul>
  */
 final class PlatformAdapter implements com.flatide.propertee2.host.PlatformProvider {
@@ -36,10 +39,17 @@ final class PlatformAdapter implements com.flatide.propertee2.host.PlatformProvi
     @Override public void mkdir(String path) throws IOException { ioVoid(() -> v1.mkdir(path)); }
     @Override public void writeFile(String path, String content) throws IOException { ioVoid(() -> v1.writeFile(path, content)); }
     @Override public void appendFile(String path, String content) throws IOException { ioVoid(() -> v1.appendFile(path, content)); }
+    @Override public void writeBytes(String path, byte[] bytes, boolean append) throws IOException {
+        ioVoid(() -> v1.writeBytes(path, bytes, append));    // a file written in another encoding (spec v0.43.0)
+    }
     @Override public void deleteFile(String path) throws IOException { ioVoid(() -> v1.deleteFile(path)); }
 
     @Override public List<String> readLines(String path, long start, long count) throws IOException {
         return io(() -> v1.readLines(path, saturate(start), saturate(count)));
+    }
+
+    @Override public String readFile(String path) throws IOException {
+        return io(() -> v1.readFile(path));     // the host's whole-file read: content-exact where it can be
     }
 
     @Override public int readAt(String path, long offset, byte[] buf, int len) throws IOException {
@@ -100,6 +110,7 @@ final class PlatformAdapter implements com.flatide.propertee2.host.PlatformProvi
         try {
             return op.get();
         } catch (RuntimeException e) {                 // v1 file errors are RuntimeException -> Result.error
+            if (e.getCause() instanceof TextEncoding.Mismatch mismatch) throw mismatch;
             throw new IOException(e.getMessage(), e);
         }
     }

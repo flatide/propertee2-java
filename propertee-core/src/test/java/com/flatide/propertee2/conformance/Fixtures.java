@@ -137,7 +137,9 @@ public final class Fixtures {
             // computed key are the value's display text; type errors name types as TYPE_OF does
             "194_value_text", "195_error_operand_types",
             // spec v0.42.0: several LIST_DIR / LIST_DIR_NAMES name patterns in one (host-injected testDir)
-            "196_list_dir_patterns");
+            "196_list_dir_patterns",
+            // spec v0.43.0: file encodings — text files that are not UTF-8 (host-injected testDir)
+            "197_file_encodings");
 
     /** Load a fixture's source ({@code <name>.tee}) from the test classpath. */
     public static String source(String name) {

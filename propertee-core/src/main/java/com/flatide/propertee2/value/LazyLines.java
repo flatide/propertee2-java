@@ -86,15 +86,17 @@ public final class LazyLines extends AbstractList<Object> {
         final long rewritesAtCall;
         final long loadLimit;
         final int maxLine;
+        final TextEncoding encoding;       // how the file's bytes are read as text (spec v0.43.0)
         volatile int lineCount = -1;
         // The last (size, modified) pair whose head and tail were found intact: a live log grows
         // between chunks and each new pair is sampled once; a static file is never sampled again.
         volatile long verifiedSize;
         volatile long verifiedModified;
 
-        Source(String path, Io io, Stat stat) throws IOException {
+        Source(String path, Io io, Stat stat, TextEncoding encoding) throws IOException {
             this.path = path;
             this.io = io;
+            this.encoding = encoding;
             this.size = stat.size();
             this.modified = stat.modified();
             this.rewritesAtCall = io.rewrites(path);
@@ -163,11 +165,16 @@ public final class LazyLines extends AbstractList<Object> {
 
     /** FILE_LINES(path): check the file now — a missing or unreadable file fails at the call — and read it later. */
     public static LazyLines of(String path, Io io) throws IOException {
+        return of(path, io, TextEncoding.UTF_8);
+    }
+
+    /** FILE_LINES(path, encoding): the lines of a file that is not UTF-8 (spec v0.43.0). */
+    public static LazyLines of(String path, Io io, TextEncoding encoding) throws IOException {
         Stat stat = io.stat(path);
         if (!stat.exists()) throw new IOException("no such file");
         if (stat.directory()) throw new IOException("it is a directory");
         try {
-            return new LazyLines(new Source(path, io, stat));
+            return new LazyLines(new Source(path, io, stat, encoding));
         } catch (AccessDeniedException e) {
             throw new IOException("permission denied");
         }
@@ -199,12 +206,13 @@ public final class LazyLines extends AbstractList<Object> {
     public LineReader lines() throws IOException {
         source.io.blocking(() -> { source.check(); return null; });
         return new LineReader((off, buf, len) -> source.io.blocking(() -> source.chunk(off, buf, len)),
-                source.size, source.maxLine, () -> source.io.blocking(() -> { source.check(); return null; }));
+                source.size, source.maxLine, () -> source.io.blocking(() -> { source.check(); return null; }),
+                source.encoding, true);
     }
 
     /** One pass inside an already-gated unit. */
     private LineReader direct() {
-        return new LineReader(source::chunk, source.size, source.maxLine, source::check);
+        return new LineReader(source::chunk, source.size, source.maxLine, source::check, source.encoding, true);
     }
 
     private TeeError cannotRead(IOException e) {

@@ -1,5 +1,8 @@
 package com.flatide.propertee2.host;
 
+import com.flatide.propertee2.value.LineReader;
+import com.flatide.propertee2.value.TextEncoding;
+
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -14,8 +17,6 @@ import java.nio.file.StandardOpenOption;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 /** Default host integration backed by the real JVM environment, filesystem (NIO), and HTTP. */
 public final class DefaultPlatformProvider implements PlatformProvider {
@@ -49,15 +50,17 @@ public final class DefaultPlatformProvider implements PlatformProvider {
 
     @Override
     public List<String> readLines(String path, long start, long count) throws IOException {
-        // Files.lines streams lazily; skip/limit keep memory at O(count), not O(file size).
-        try (Stream<String> lines = Files.lines(Path.of(path), StandardCharsets.UTF_8)) {
-            return lines.skip(start - 1).limit(count).collect(Collectors.toList());
+        // Read as a stream, to its end — a pipe or a /proc file has no size to go by — and only as
+        // far as the window needs: memory is O(count), not O(file size). A line of the window that
+        // is not valid UTF-8 fails with its number (spec v0.43.0).
+        try (InputStream in = Files.newInputStream(Path.of(path))) {
+            return LineReader.window((offset, buf, len) -> in.read(buf, 0, len), TextEncoding.UTF_8, start, count);
         }
     }
 
     @Override
     public String readFile(String path) throws IOException {
-        return Files.readString(Path.of(path), StandardCharsets.UTF_8);
+        return TextEncoding.UTF_8.decode(Files.readAllBytes(Path.of(path)));
     }
 
     @Override

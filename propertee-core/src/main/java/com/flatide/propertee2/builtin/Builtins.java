@@ -7,10 +7,12 @@ import com.flatide.propertee2.value.DecimalDigits;
 import com.flatide.propertee2.value.DisplayWidth;
 import com.flatide.propertee2.value.JsonParser;
 import com.flatide.propertee2.value.LazyLines;
+import com.flatide.propertee2.value.LineReader;
 import com.flatide.propertee2.value.Result;
 import com.flatide.propertee2.value.TeeError;
 import com.flatide.propertee2.value.TeeResult;
 import com.flatide.propertee2.value.TeeFormat;
+import com.flatide.propertee2.value.TextEncoding;
 import com.flatide.propertee2.value.Values;
 import com.flatide.propertee2.task.Task;
 import com.flatide.propertee2.task.TaskRequest;
@@ -656,6 +658,57 @@ public final class Builtins {
         }
     }
 
+    /**
+     * {@link #ioResult} for reading or writing text (spec v0.43.0): a file that is not valid in
+     * its encoding, or text the encoding cannot write, is an error Result that names the call and
+     * the path — {@code READ_FILE() cannot read '/data/old.txt': line 3 is not valid EUC-KR}.
+     */
+    private static Object textResult(String fn, String verb, String path, IoCall c) {
+        return ioResult(() -> {
+            try {
+                return c.call();
+            } catch (TextEncoding.Mismatch e) {
+                return Result.error(fn + "() cannot " + verb + " '" + path + "': " + e.getMessage());
+            }
+        });
+    }
+
+    /**
+     * The encoding a text file built-in names in its last argument, {@code args[i]} (spec
+     * v0.43.0): UTF-8 when the call names none, and null when it names one this runtime cannot
+     * use, which the caller reports with {@link #unsupportedEncoding}.
+     */
+    private static TextEncoding encoding(String fn, List<Object> args, int i) {
+        return i < args.size() ? TextEncoding.of(string(fn, args.get(i))) : TextEncoding.UTF_8;
+    }
+
+    private static String unsupportedEncoding(String fn, Object name) {
+        return fn + "() unsupported encoding '" + name + "'";
+    }
+
+    /** A whole file's bytes, through the provider's byte-level read. */
+    private static byte[] readBytes(PlatformProvider platform, String path) throws IOException {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        byte[] buf = new byte[1 << 20];
+        long offset = 0;
+        for (int n; (n = platform.readAt(path, offset, buf, buf.length)) > 0; offset += n) {
+            out.write(buf, 0, n);
+        }
+        return out.toByteArray();
+    }
+
+    /** Text into a file: as UTF-8 through the provider's own writers, in another encoding as that encoding's bytes. */
+    private static void writeText(PlatformProvider platform, String path, String text, TextEncoding encoding,
+                                  boolean append) throws IOException {
+        if (!encoding.isUtf8()) {
+            platform.writeBytes(path, encoding.encode(text), append);   // encoded first: a failure writes nothing
+        } else if (append) {
+            platform.appendFile(path, text);
+        } else {
+            platform.writeFile(path, text);
+        }
+    }
+
     private static void registerFileIO(Builtins b, PlatformProvider platform) {
         b.register("FILE_EXISTS", Kind.HOST_GATED, args ->
                 platform.fileExists(string("FILE_EXISTS", arg("FILE_EXISTS", args, 0))));   // boolean, not Result
@@ -665,34 +718,57 @@ public final class Builtins {
             return Result.ok(Values.emptyObject());
         }));
 
-        b.register("WRITE_FILE", Kind.HOST_GATED, args -> ioResult(() -> {
+        // The text file built-ins take the file's encoding as their last argument (spec v0.43.0).
+        // UTF-8 — named or not — goes through the provider's own readers and writers, as it always
+        // has; another encoding is the runtime's to decode and encode, and the provider only moves
+        // the bytes (readAt, writeBytes).
+        b.register("WRITE_FILE", Kind.HOST_GATED, args -> {
             String path = string("WRITE_FILE", arg("WRITE_FILE", args, 0));
-            platform.writeFile(path, string("WRITE_FILE", arg("WRITE_FILE", args, 1)));
-            b.noteRewrite(path);
-            return Result.ok(Values.emptyObject());
-        }));
+            String content = string("WRITE_FILE", arg("WRITE_FILE", args, 1));
+            TextEncoding encoding = encoding("WRITE_FILE", args, 2);
+            if (encoding == null) return Result.error(unsupportedEncoding("WRITE_FILE", args.get(2)));
+            return textResult("WRITE_FILE", "write", path, () -> {
+                writeText(platform, path, content, encoding, false);
+                b.noteRewrite(path);
+                return Result.ok(Values.emptyObject());
+            });
+        });
 
-        b.register("APPEND_FILE", Kind.HOST_GATED, args -> ioResult(() -> {
-            platform.appendFile(string("APPEND_FILE", arg("APPEND_FILE", args, 0)),
-                    string("APPEND_FILE", arg("APPEND_FILE", args, 1)));
-            return Result.ok(Values.emptyObject());
-        }));
+        b.register("APPEND_FILE", Kind.HOST_GATED, args -> {
+            String path = string("APPEND_FILE", arg("APPEND_FILE", args, 0));
+            String content = string("APPEND_FILE", arg("APPEND_FILE", args, 1));
+            TextEncoding encoding = encoding("APPEND_FILE", args, 2);
+            if (encoding == null) return Result.error(unsupportedEncoding("APPEND_FILE", args.get(2)));
+            return textResult("APPEND_FILE", "write", path, () -> {
+                writeText(platform, path, content, encoding, true);
+                return Result.ok(Values.emptyObject());
+            });
+        });
 
-        b.register("WRITE_LINES", Kind.HOST_GATED, args -> ioResult(() -> {
+        b.register("WRITE_LINES", Kind.HOST_GATED, args -> {
             String path = string("WRITE_LINES", arg("WRITE_LINES", args, 0));
             List<Object> lines = array("WRITE_LINES", arg("WRITE_LINES", args, 1));
             StringBuilder sb = new StringBuilder();
             for (Object line : lines) sb.append(string("WRITE_LINES", line)).append('\n'); // each followed by newline
-            platform.writeFile(path, sb.toString());
-            b.noteRewrite(path);
-            return Result.ok(Values.emptyObject());
-        }));
+            TextEncoding encoding = encoding("WRITE_LINES", args, 2);
+            if (encoding == null) return Result.error(unsupportedEncoding("WRITE_LINES", args.get(2)));
+            return textResult("WRITE_LINES", "write", path, () -> {
+                writeText(platform, path, sb.toString(), encoding, false);
+                b.noteRewrite(path);
+                return Result.ok(Values.emptyObject());
+            });
+        });
 
         // READ_FILE (spec v0.18.0): the whole file as one string — WRITE_FILE's counterpart.
         // Content-exact (no BOM stripping — fidelity is the point); large files should keep
         // using the windowed READ_LINES.
-        b.register("READ_FILE", Kind.HOST_GATED, args -> ioResult(() ->
-                Result.ok(platform.readFile(string("READ_FILE", arg("READ_FILE", args, 0))))));
+        b.register("READ_FILE", Kind.HOST_GATED, args -> {
+            String path = string("READ_FILE", arg("READ_FILE", args, 0));
+            TextEncoding encoding = encoding("READ_FILE", args, 1);
+            if (encoding == null) return Result.error(unsupportedEncoding("READ_FILE", args.get(1)));
+            return textResult("READ_FILE", "read", path, () -> Result.ok(encoding.isUtf8()
+                    ? platform.readFile(path) : encoding.decode(readBytes(platform, path))));
+        });
 
         // WRITE_JSON_FILE (spec v0.18.0): READ_JSON_FILE's counterpart — serialize exactly as
         // JSON_FORMAT would and write it (overwrite) with a trailing newline (a POSIX text
@@ -708,29 +784,44 @@ public final class Builtins {
         // READ_LINES + JOIN + JSON_PARSE idiom. ok -> the parsed value (same conversion as
         // JSON_PARSE, first-class null included); error -> the read failure's or the parser's
         // message. A leading UTF-8 BOM is ignored (RFC 8259 permits it; Windows editors add it).
-        b.register("READ_JSON_FILE", Kind.HOST_GATED, args -> ioResult(() -> {
-            String content = platform.readFile(string("READ_JSON_FILE", arg("READ_JSON_FILE", args, 0)));
-            if (content.startsWith("\uFEFF")) content = content.substring(1);
-            return parsedJson("READ_JSON_FILE", content);
-        }));
+        b.register("READ_JSON_FILE", Kind.HOST_GATED, args -> {
+            String path = string("READ_JSON_FILE", arg("READ_JSON_FILE", args, 0));
+            return textResult("READ_JSON_FILE", "read", path, () -> {
+                String content = platform.readFile(path);
+                if (content.startsWith("\uFEFF")) content = content.substring(1);
+                return parsedJson("READ_JSON_FILE", content);
+            });
+        });
 
         b.register("READ_LINES", Kind.HOST_GATED, args -> {
             String path = string("READ_LINES", arg("READ_LINES", args, 0));
+            // The encoding is the last argument wherever that is — READ_LINES(path, "EUC-KR") reads
+            // every line (spec v0.43.0) — so a string in the last place is not a start or a count.
+            int given = args.size();
+            TextEncoding encoding = TextEncoding.UTF_8;
+            if (given > 3 || (given > 1 && args.get(given - 1) instanceof String)) {
+                given = Math.min(given, 4) - 1;
+                encoding = encoding("READ_LINES", args, given);
+                if (encoding == null) return Result.error(unsupportedEncoding("READ_LINES", args.get(given)));
+            }
             long start = 1;
-            if (args.size() > 1) {
+            if (given > 1) {
                 Object s = args.get(1);
                 if (!isWhole(s) || Values.toDouble(s) < 1) return Result.error("READ_LINES start must be a positive integer");
                 start = (long) Values.toDouble(s);
             }
             long count = Long.MAX_VALUE;   // default: to end of file
-            if (args.size() > 2) {
+            if (given > 2) {
                 Object c = args.get(2);
                 if (!isWhole(c) || Values.toDouble(c) < 1) return Result.error("READ_LINES count must be a positive integer");
                 count = (long) Values.toDouble(c);
             }
             final long from = start, limit = count;
+            final TextEncoding in = encoding;
             // The provider streams + skips + limits — a large file is not loaded whole (LANGUAGE.md §File I/O).
-            return ioResult(() -> Result.ok(new ArrayList<Object>(platform.readLines(path, from, limit))));
+            return textResult("READ_LINES", "read", path, () -> Result.ok(new ArrayList<Object>(in.isUtf8()
+                    ? platform.readLines(path, from, limit)
+                    : LineReader.window((offset, buf, len) -> platform.readAt(path, offset, buf, len), in, from, limit))));
         });
 
         b.register("FILE_INFO", Kind.HOST_GATED, args -> ioResult(() -> {
@@ -817,8 +908,10 @@ public final class Builtins {
         };
         b.register("FILE_LINES", Kind.HOST_GATED, args -> {
             String path = string("FILE_LINES", arg("FILE_LINES", args, 0));
+            TextEncoding encoding = encoding("FILE_LINES", args, 1);
+            if (encoding == null) throw new TeeError(unsupportedEncoding("FILE_LINES", args.get(1)));
             try {
-                return LazyLines.of(path, io);
+                return LazyLines.of(path, io, encoding);
             } catch (IOException e) {
                 throw new TeeError("FILE_LINES() cannot read '" + path + "': " + e.getMessage());
             }

@@ -60,8 +60,24 @@ public interface PlatformProvider {
 
     // --- File read ---
 
-    /** Read lines from file. start is 1-based, count limits lines returned. */
+    /**
+     * Read lines from file. start is 1-based, count limits lines returned. UTF-8; a line of the
+     * window that is not valid UTF-8 is a failure, not a line with U+FFFD in it (spec v0.43.0) —
+     * thrown with a {@code value.TextEncoding.Mismatch} as its cause, READ_LINES reports it as the
+     * spec words it ({@code value.LineReader.window} reads a window that way).
+     */
     List<String> readLines(String path, int start, int count) ;
+
+    /**
+     * Read a whole file as UTF-8, as it is (READ_FILE, READ_JSON_FILE). The default puts it
+     * together from {@link #readLines} so an existing provider keeps working — every line
+     * terminator comes back as {@code \n} and a final one is lost, which JSON does not mind; a
+     * provider with direct file access overrides it with a real whole-file read, as
+     * {@code DefaultPlatformProvider} does.
+     */
+    default String readFile(String path) {
+        return String.join("\n", readLines(path, 1, Integer.MAX_VALUE));
+    }
 
     /**
      * Up to {@code len} bytes of the file at {@code offset} into {@code buf} (FILE_LINES, spec
@@ -77,6 +93,8 @@ public interface PlatformProvider {
                 if (ch.read(bb, offset + bb.position()) < 0) break;
             }
             return bb.position() == 0 ? -1 : bb.position();
+        } catch (java.nio.file.NoSuchFileException e) {
+            throw new RuntimeException("File not found: " + path, e);     // as readLines and fileInfo say it
         } catch (java.io.IOException e) {
             throw new RuntimeException("Failed to read file: " + e.getMessage(), e);
         }
@@ -89,6 +107,21 @@ public interface PlatformProvider {
     void writeLines(String path, List<String> lines) ;
 
     void appendFile(String path, String content) ;
+
+    /**
+     * Write bytes as they are, replacing the file or — with {@code append} — adding to it
+     * (WRITE_FILE, WRITE_LINES and APPEND_FILE with an encoding, spec v0.43.0: the runtime has
+     * already turned the text into the encoding's bytes). The default writes the file directly,
+     * failing with the v1-style unchecked "Failed to write file: ..."; a provider that restricts
+     * paths overrides it, as it does {@link #readAt}, which is how such a file is read.
+     */
+    default void writeBytes(String path, byte[] bytes, boolean append) {
+        try (java.io.FileOutputStream out = new java.io.FileOutputStream(path, append)) {
+            out.write(bytes);
+        } catch (java.io.IOException e) {
+            throw new RuntimeException((append ? "Failed to append to file: " : "Failed to write file: ") + e.getMessage(), e);
+        }
+    }
 
     // --- File management ---
 

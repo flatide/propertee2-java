@@ -3,6 +3,7 @@ package com.flatide.propertee2.host;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
@@ -31,9 +32,24 @@ public interface PlatformProvider {
     void appendFile(String path, String content) throws IOException;
 
     /**
+     * Write bytes as they are, replacing the file or — with {@code append} — adding to it
+     * (WRITE_FILE, WRITE_LINES and APPEND_FILE with an encoding, spec v0.43.0: the runtime has
+     * already turned the text into the encoding's bytes). The default writes the file directly; a
+     * provider that virtualizes or restricts files overrides it, as it does {@link #readAt}, which
+     * is how a file in another encoding is read.
+     */
+    default void writeBytes(String path, byte[] bytes, boolean append) throws IOException {
+        Files.write(Path.of(path), bytes, StandardOpenOption.CREATE, StandardOpenOption.WRITE,
+                append ? StandardOpenOption.APPEND : StandardOpenOption.TRUNCATE_EXISTING);
+    }
+
+    /**
      * Read a WINDOW of lines: skip {@code start - 1} (1-based start), then return up to {@code count}.
      * Streams so a large file is not loaded whole (LANGUAGE.md §File I/O large-file iteration).
      * Use {@code count = Long.MAX_VALUE} for "to end of file". UTF-8; a trailing newline yields no empty line.
+     * A line of the window that is not valid UTF-8 is a {@code TextEncoding.Mismatch} naming it
+     * (spec v0.43.0), which READ_LINES reports as the spec words it; {@code value.LineReader.window}
+     * reads a window that way.
      */
     List<String> readLines(String path, long start, long count) throws IOException;
 

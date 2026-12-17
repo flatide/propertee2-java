@@ -2,6 +2,8 @@ package com.flatide.propertee2.platform;
 
 import com.flatide.propertee2.host.DirListing;
 import com.flatide.propertee2.host.FileErrors;
+import com.flatide.propertee2.value.LineReader;
+import com.flatide.propertee2.value.TextEncoding;
 
 import java.io.*;
 import java.net.HttpURLConnection;
@@ -80,25 +82,36 @@ public class DefaultPlatformProvider implements PlatformProvider {
         if (!file.isFile()) {
             throw new RuntimeException("File not found: " + path);
         }
-        BufferedReader reader = null;
-        try {
-            reader = new BufferedReader(new InputStreamReader(new FileInputStream(file), "UTF-8"));
-            List<String> lines = new ArrayList<String>();
-            String line;
-            int lineNum = 0;
-            while ((line = reader.readLine()) != null) {
-                lineNum++;
-                if (lineNum < start) continue;
-                if (lines.size() >= count) break;
-                lines.add(line);
-            }
-            return lines;
+        // The same reader as the CLI's provider (spec v0.43.0): a line of the window that is not
+        // valid UTF-8 fails — a TextEncoding.Mismatch naming it, as this exception's cause — where
+        // an InputStreamReader put U+FFFD in its place and went on.
+        try (final InputStream in = new FileInputStream(file)) {
+            return LineReader.window(new LineReader.Chunks() {
+                @Override public int read(long offset, byte[] buf, int len) throws IOException {
+                    return in.read(buf, 0, len);
+                }
+            }, TextEncoding.UTF_8, start, count);
         } catch (IOException e) {
             throw new RuntimeException("Failed to read file: " + e.getMessage(), e);
-        } finally {
-            if (reader != null) {
-                try { reader.close(); } catch (IOException ignore) {}
-            }
+        }
+    }
+
+    /**
+     * The whole file as it is (READ_FILE, READ_JSON_FILE): its line terminators kept, and bytes
+     * that are not valid UTF-8 a failure naming the line (spec v0.43.0). Until 0.57.0 the file was
+     * put together from {@link #readLines}, which turned {@code \r\n} into {@code \n} and dropped
+     * a final line terminator.
+     */
+    @Override
+    public String readFile(String path) {
+        File file = new File(path);
+        if (!file.isFile()) {
+            throw new RuntimeException("File not found: " + path);
+        }
+        try {
+            return TextEncoding.UTF_8.decode(java.nio.file.Files.readAllBytes(file.toPath()));
+        } catch (IOException e) {
+            throw new RuntimeException("Failed to read file: " + e.getMessage(), e);
         }
     }
 

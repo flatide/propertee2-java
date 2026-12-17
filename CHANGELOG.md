@@ -1,5 +1,63 @@
 # Changelog
 
+## 0.57.0
+
+**Spec v0.43.0 — file encodings: text files that are not UTF-8.** No grammar change (191
+conformance fixtures; `197_file_encodings` new). `READ_FILE`, `READ_LINES`, `FILE_LINES`,
+`WRITE_FILE`, `WRITE_LINES` and `APPEND_FILE` take the file's encoding as their last argument —
+`READ_FILE(path, "EUC-KR")`, `WRITE_FILE(path, text, "EUC-KR")`, `READ_LINES(path, "CP949")` — so
+a file an older system wrote can be read, changed and written back as it was, or converted by
+writing it with another encoding. Until now every text file was UTF-8: such a file failed to read
+with `Input length = 1`, and nothing could be written for such a system to read.
+
+- **The encodings.** `UTF-8` (the default; naming it changes nothing), `US-ASCII`, `ISO-8859-1`,
+  `windows-1252`, `EUC-KR` and `CP949` are the spec's; this runtime also takes every other charset
+  of its JDK that writes ASCII as ASCII (`Shift_JIS`, `GBK`, `Big5`, ...), by any JDK alias and in
+  any letter case. `ISO-8859-1` reads any file and writes it back byte for byte. `UTF-16`,
+  `UTF-32`, EBCDIC and the ISO-2022 family are not taken, and neither is a name that is none:
+  `READ_FILE() unsupported encoding 'UTF-16'`, an error Result (a runtime error from `FILE_LINES`).
+- **`CP949` is Windows' code page 949**, as are `CP932` and `CP950` theirs. The JDK gives these
+  three names to IBM's code pages — its `Cp949` reads the byte 0x5C as a won sign and has none of
+  the Hangul syllables Windows added to EUC-KR — so the runtime maps them itself. `MS949` and
+  `windows-949` name the same encoding.
+- **Nothing is replaced or left out.** A file that is not valid in its encoding is an error
+  Result naming the first line that is not: `READ_FILE() cannot read '/data/legacy.txt': line 3 is
+  not valid EUC-KR` (from `FILE_LINES`, its runtime error when the loop reaches the line). Text
+  with a character the encoding has no bytes for is not written, and the file stays as it was:
+  `WRITE_FILE() cannot write '/data/out.txt': '한' (U+D55C) is not in ISO-8859-1`.
+- **The same now holds for UTF-8.** In the CLI, `READ_FILE`, `READ_LINES` and `READ_JSON_FILE` of
+  a file that is not valid UTF-8 returned the JDK's `Input length = 1`; they return
+  `READ_FILE() cannot read '...': line 3 is not valid UTF-8`. `READ_LINES` looks only at the lines
+  it returns, so a line outside its window that is not valid no longer fails the call.
+- **The v1 provider (TeeBox) reads UTF-8 as the spec has it — two changes for the scripts of a
+  host that runs on it.** `platform.DefaultPlatformProvider` read through an `InputStreamReader`,
+  which puts U+FFFD in place of bytes that are not valid UTF-8, so a file in another encoding
+  came in damaged and the call succeeded; `READ_FILE`, `READ_LINES` and `READ_JSON_FILE` now
+  return the error Result above. And it had no whole-file read, so `READ_FILE` was put together
+  from the file's lines: `\r\n` came back as `\n` and a final line terminator was dropped. It now
+  returns the content as it is — **a script that used a one-line file's content as it came
+  (`UNWRAP(READ_FILE(f)) == "v1.2.3"`) now gets its `\n` as well and should `TRIM` it.** The v1
+  interface gains `readFile(path)`, a default method that still gives the lines joined, for a
+  provider written before it; `DefaultPlatformProvider` overrides it. A v1 provider reports
+  invalid text as a `RuntimeException` whose cause is a `TextEncoding.Mismatch`, which the façade
+  passes on. Its `readAt` now says `File not found: <path>` for a missing file, as its other
+  methods do.
+- **A last argument that was ignored is now read.** `WRITE_FILE(path, text, 5)` wrote the file and
+  is now a runtime error (`WRITE_FILE() requires a string argument`), and a string there is taken
+  as an encoding. In `READ_LINES` the encoding is the last argument wherever that is —
+  `READ_LINES(path, "EUC-KR")`, `READ_LINES(path, 2, 10, "EUC-KR")`.
+- **Host API.** `value/TextEncoding` — `TextEncoding.of(name)`, `decode(bytes)`, `encode(text)`,
+  and `TextEncoding.Mismatch` for bytes or text that do not fit. UTF-8 still goes through a
+  provider's text methods; another encoding is decoded and encoded by the runtime, read through
+  `readAt` and written through the new **`writeBytes(path, bytes, append)`**, a default method on
+  both `PlatformProvider` interfaces that writes the file directly. **A provider that virtualizes
+  or restricts files must override `writeBytes`**, as it does `readAt`. `value/LineReader` takes
+  an encoding, can read to the end of a stream of unknown size (`TO_END`), and gives a
+  `READ_LINES` window (`LineReader.window`); `LazyLines.of(path, io, encoding)`.
+- Tests: fixture `197_file_encodings`, `TextEncodingTest`, `FileEncodingTest` (both providers
+  write the same bytes and read UTF-8 strictly and exactly; `FILE_LINES` errors; which provider
+  methods a call reaches; a v1 provider without `readFile`), `FileIoErrorTest`.
+
 ## 0.56.0
 
 **Spec v0.42.0 — `LIST_DIR` and `LIST_DIR_NAMES` take several name patterns in one.** No grammar

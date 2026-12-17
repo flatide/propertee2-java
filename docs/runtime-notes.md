@@ -1,8 +1,8 @@
 # propertee2-java runtime notes
 
 The language is specified in [`LANGUAGE.md`](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md)
-in the ProperTee repository, and this repository keeps no copy of it. propertee2-java 0.56.0
-implements spec **v0.42.0**; [Spec versions and releases](#spec-versions-and-releases) gives the
+in the ProperTee repository, and this repository keeps no copy of it. propertee2-java 0.57.0
+implements spec **v0.43.0**; [Spec versions and releases](#spec-versions-and-releases) gives the
 release that implemented each version.
 
 These notes say how this runtime carries out the spec: the classes behind a rule, the Java host
@@ -207,6 +207,49 @@ arguments, `TypeChecker.deepCopy` — read the array in full (`Values.materializ
 this run's own `WRITE_FILE`/`WRITE_LINES`/`WRITE_JSON_FILE`/`DELETE_FILE` per path
 (`Builtins.noteRewrite`), which no size or timestamp could reveal.
 
+## [File encodings](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#file-encodings)
+
+**0.57.0** (spec v0.43.0). `value/TextEncoding` is the encoding a call names: `TextEncoding.of(name)`
+resolves it with `Charset.forName`, so beyond the six names of the spec this runtime takes every
+charset of its JDK that writes ASCII as ASCII — `Shift_JIS`, `EUC-JP`, `GBK`, `GB18030`, `Big5`,
+the `ISO-8859` and `windows-125x` families, `KOI8-R` and so on, about a hundred — by any of the
+JDK's aliases. The check is made on the charset itself (all 128 ASCII characters must encode to
+their own byte and decode back), which leaves out UTF-16, UTF-32, EBCDIC and the ISO-2022 family.
+Three names are not the JDK's: it gives `CP949`, `CP932` and `CP950` to IBM's code pages of those
+numbers — its `Cp949` reads the byte 0x5C as a won sign and lacks the Hangul syllables Windows
+added — so they are mapped to `x-windows-949`, `windows-31j` and `x-windows-950`, which is what
+the names mean everywhere else. The Korean and other East Asian charsets come from the JDK's
+`jdk.charsets` module; on a runtime image built without it they are unsupported encodings.
+
+Decoding and encoding are strict (`CodingErrorAction.REPORT`) and report a
+`TextEncoding.Mismatch` (an `IOException`): `decode(bytes)` with the first line that is not valid,
+`encode(text)` with the first character that has no bytes. A file is split into lines byte by
+byte and each line decoded on its own (`value/LineReader`, which `FILE_LINES` already used for
+UTF-8), so the line number costs nothing; `LineReader.window` is the `READ_LINES` window, which
+passes over the lines before `start` without decoding them.
+
+UTF-8, named or not, still goes through the provider's text methods (`readFile`, `readLines`,
+`writeFile`, `appendFile`). Another encoding is decoded and encoded by the runtime, and the
+provider only moves bytes: reads go through `readAt`, as `FILE_LINES` reads do, and writes through
+the new `writeBytes(path, bytes, append)`, a default method on both `PlatformProvider` interfaces
+that writes the file directly — a provider that virtualizes or restricts files overrides it, as it
+does `readAt`. The text is encoded before `writeBytes` is called, which is why a character the
+encoding lacks leaves the file untouched.
+
+The CLI's provider (`host/DefaultPlatformProvider`) reads UTF-8 with the same two classes, so
+`READ_FILE`, `READ_LINES` and `READ_JSON_FILE` name the line that is not valid UTF-8 (they
+returned the JDK's `Input length = 1`), and `READ_LINES` no longer fails on a line outside its
+window. It reads a stream to its end rather than to a size, so a pipe or a `/proc` file reads as
+before. **The v1 façade's provider (TeeBox) reads UTF-8 the same way since this release.** Until
+then `platform.DefaultPlatformProvider` read through an `InputStreamReader`, so bytes that are not
+valid UTF-8 became U+FFFD and the call succeeded, and — the v1 interface having no whole-file
+read — `READ_FILE` was put together from the file's lines, so `\r\n` came back as `\n` and a
+final line terminator was dropped. It now reads with the same two classes; the v1 interface has a
+`readFile(path)` default method (the lines joined, for a provider written before it) that
+`DefaultPlatformProvider` overrides with a real whole-file read; and a v1 failure whose cause is
+a `TextEncoding.Mismatch` is passed on by `interpreter/PlatformAdapter` as that, so the message
+is the spec's. Fixture 197, `TextEncodingTest`, `FileEncodingTest`.
+
 ## [Listing a directory](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#listing-a-directory)
 
 **0.36.0, 0.37.0.** Both default providers list through `host/DirListing`: one `readAttributes`
@@ -345,6 +388,7 @@ The release that first implemented each spec version (the details are in
 
 | Spec | propertee2-java |
 | --- | --- |
+| v0.43.0 | 0.57.0 |
 | v0.42.0 | 0.56.0 |
 | v0.41.0 | 0.53.0 |
 | v0.40.0 | 0.52.0 |

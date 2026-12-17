@@ -19,14 +19,20 @@ class FileIoErrorTest {
         try {
             Path bad = dir.resolve("bad.bin");
             // 0xC3 starts a 2-byte UTF-8 sequence but 0x28 is not a valid continuation byte.
-            // Files.lines() decodes lazily, so this throws (wrapped in UncheckedIOException) during READ_LINES.
-            Files.write(bad, new byte[]{(byte) 0xC3, (byte) 0x28});
+            // Once a leaked UncheckedIOException, then an error Result with the JDK's "Input length = 1";
+            // since spec v0.43.0 the Result names the line, from READ_LINES, READ_FILE and READ_JSON_FILE alike.
+            Files.write(bad, new byte[]{'o', 'k', '\n', (byte) 0xC3, (byte) 0x28});
 
             String out = new Engine().run(
-                    "res = READ_LINES(badFile)\nPRINT(res.ok)\n",
+                    "PRINT(READ_LINES(badFile))\nPRINT(READ_FILE(badFile).value)\nPRINT(READ_JSON_FILE(badFile).value)\n"
+                            + "PRINT(READ_LINES(badFile, 1, 1))\n",
                     Map.of("badFile", bad.toString()));
 
-            assertEquals("false\n", out);   // before the fix this leaked an UncheckedIOException
+            assertEquals("{ \"status\": 'error', \"ok\": false, \"value\": 'READ_LINES() cannot read '" + bad
+                    + "': line 2 is not valid UTF-8' }\n"
+                    + "READ_FILE() cannot read '" + bad + "': line 2 is not valid UTF-8\n"
+                    + "READ_JSON_FILE() cannot read '" + bad + "': line 2 is not valid UTF-8\n"
+                    + "{ \"status\": 'done', \"ok\": true, \"value\": [ 'ok' ] }\n", out);
         } finally {
             try (Stream<Path> walk = Files.walk(dir)) {
                 walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
