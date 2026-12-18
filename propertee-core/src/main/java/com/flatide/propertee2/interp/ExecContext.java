@@ -36,6 +36,9 @@ final class ExecContext {
     final WorkerShellObservation shellObservation;                     // monitored WORKER only
     final MultiRun.Slot slot;                                 // WORKER: its place in its block (spec v0.39.0)
     final MultiRun block;                                     // the block STOP_THREAD names threads of — WORKER's or MONITOR's
+    // Whose progress PROGRESS gives here (spec v0.45.0): a WORKER's own, a MONITOR's block's
+    // thread's; null for the main thread, in NORMAL and in the monitor of a block it runs.
+    final MultiRun.Slot progressSlot;
     final Deque<Interpreter.SetTracker> setTrackers = new ArrayDeque<>();   // open `otherwise` blocks that may set a variable
     int calls;                                                // script function calls running, for setTrackers
     // Script function calls running between the start of the run and here. Unlike `calls` it
@@ -51,7 +54,7 @@ final class ExecContext {
                         Deque<MultiBuilder> setupBuilders,
                         Deque<DebugCallSite> callStack,
                         WorkerShellObservation shellObservation, int depth,
-                        MultiRun.Slot slot, MultiRun block) {
+                        MultiRun.Slot slot, MultiRun block, MultiRun.Slot progressSlot) {
         this.mode = mode;
         this.threadId = threadId;
         this.threadName = threadName;
@@ -66,12 +69,13 @@ final class ExecContext {
         this.depth = depth;
         this.slot = slot;
         this.block = block;
+        this.progressSlot = progressSlot;
     }
 
     static ExecContext normal(Map<String, Object> globals,
                               Map<String, Map<String, Object>> moduleGlobals) {
         return new ExecContext(Mode.NORMAL, 0, "main", globals, globals, moduleGlobals, null,
-                new ArrayDeque<>(), new ArrayDeque<>(), new ArrayDeque<>(), null, 0, null, null);
+                new ArrayDeque<>(), new ArrayDeque<>(), new ArrayDeque<>(), null, 0, null, null, null);
     }
 
     /** {@code depth}: the call depth of the {@code multi} block that starts this worker. */
@@ -83,17 +87,18 @@ final class ExecContext {
                 ? rootSnapshot : moduleSnapshots.get(module.identity());
         return new ExecContext(Mode.WORKER, threadId, threadName, current, rootSnapshot,
                 moduleSnapshots, module, new ArrayDeque<>(), new ArrayDeque<>(), new ArrayDeque<>(),
-                shellObservation, depth, slot, slot.block);
+                shellObservation, depth, slot, slot.block, slot);
     }
 
+    /** {@code owner}: the progress slot of the thread that runs the block — a monitor's PROGRESS is that thread's. */
     static ExecContext monitor(Map<String, Object> rootSnapshot,
                                Map<String, Map<String, Object>> moduleSnapshots,
-                               ModuleInstance module, int depth, MultiRun block) {
+                               ModuleInstance module, int depth, MultiRun block, MultiRun.Slot owner) {
         Map<String, Object> current = module == null
                 ? rootSnapshot : moduleSnapshots.get(module.identity());
         return new ExecContext(Mode.MONITOR, -1, "monitor", current, rootSnapshot,
                 moduleSnapshots, module, new ArrayDeque<>(), new ArrayDeque<>(), new ArrayDeque<>(), null,
-                depth, null, block);
+                depth, null, block, owner);
     }
 
     /** Enter a module without exposing the caller's locals; scheduler/debugger state stays shared. */
@@ -102,6 +107,6 @@ final class ExecContext {
         if (targetGlobals == null) throw new IllegalStateException("missing globals for " + target.identity());
         return new ExecContext(mode, threadId, threadName, targetGlobals, rootGlobalsView,
                 moduleGlobalsViews, target, new ArrayDeque<>(), setupBuilders, callStack, shellObservation,
-                depth, slot, block);
+                depth, slot, block, progressSlot);
     }
 }

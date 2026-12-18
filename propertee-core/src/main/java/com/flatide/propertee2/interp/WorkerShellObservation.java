@@ -86,12 +86,14 @@ final class WorkerShellObservation implements Builtins.ShellObserver {
     }
 
     /** Build and consume this worker's monitor-only value projection. */
-    synchronized Map<String, Object> monitorValue(String threadState, Object returnValue) {
+    synchronized Map<String, Object> monitorValue(String threadState, Object progress, Object returnValue) {
         Map<String, Object> info = new LinkedHashMap<>();
         info.put("id", Integer.valueOf(threadId));
         info.put("key", resultKey);
         info.put("functionName", functionName);
         info.put("state", threadState);
+        // what PROGRESS last gave for the worker (spec v0.45.0); {} until it has
+        info.put("progress", progress != null ? Values.deepCopy(progress) : Values.emptyObject());
         info.put("returnValue", Values.deepCopy(returnValue));
 
         if (!hasShell) {

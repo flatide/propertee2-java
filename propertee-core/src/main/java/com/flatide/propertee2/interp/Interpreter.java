@@ -443,6 +443,13 @@ public final class Interpreter {
          * does not know the state sees an error, so the thread does not stay running.
          */
         default void stopped(int id, Object value) { error(id, new IllegalStateException("Thread stopped")); }
+        /**
+         * {@code PROGRESS(value)} gave a thread's progress (spec v0.45.0): {@code id} is a worker's,
+         * or 0 for the main thread — which, unlike a worker, was never {@code created} here.
+         * {@code value} is the runtime's own copy: read it, do not change it. Called on the baton
+         * at every {@code PROGRESS} call, so it has to be quick.
+         */
+        default void progress(int id, Object value) { }
     }
 
     private ThreadObserver threadObserver = null;
@@ -702,6 +709,9 @@ public final class Interpreter {
                 }
             }));
         };
+        // A PROGRESS in the monitor body is the progress of the thread that runs this block
+        // (spec v0.45.0) — read here, on that thread.
+        MultiRun.Slot progressOwner = ec().progressSlot;
         // A worker running this block passes a stop it is given on to the block's threads.
         MultiRun.Slot owner = ec().slot;
         if (owner != null) owner.nested.add(run);
@@ -718,10 +728,11 @@ public final class Interpreter {
                     // result collection (a consistent snapshot even if the body suspends), same
                     // globals purity as workers.
                     Runnable tick = () -> {
-                        ExecContext mctx = ExecContext.monitor(snapshot, moduleSnapshots, enclosingModule, depth, run);
+                        ExecContext mctx = ExecContext.monitor(snapshot, moduleSnapshots, enclosingModule, depth, run,
+                                progressOwner);
                         Map<String, Object> iterScope = new LinkedHashMap<>();
                         if (resultVarName != null) {
-                            iterScope.put(resultVarName, monitorCollection(collection, pending, observations));
+                            iterScope.put(resultVarName, monitorCollection(collection, pending, observations, slots));
                         }
                         mctx.frames.push(iterScope);
                         ScopedValue.where(CTX, mctx).run(() -> {
@@ -760,7 +771,8 @@ public final class Interpreter {
     @SuppressWarnings("unchecked")
     private Map<String, Object> monitorCollection(Map<String, Object> collection,
                                                   List<MultiBuilder.Pending> pending,
-                                                  WorkerShellObservation[] observations) {
+                                                  WorkerShellObservation[] observations,
+                                                  MultiRun.Slot[] slots) {
         Map<String, Object> capture = (Map<String, Object>) Values.deepCopy(collection);
         if (observations == null) return capture;
         for (int i = 0; i < pending.size(); i++) {
@@ -770,7 +782,7 @@ public final class Interpreter {
             Map<String, Object> entry = (Map<String, Object>) rawEntry;
             String state = String.valueOf(entry.get("status"));
             Object returnValue = entry.get("value");
-            entry.put("value", observations[i].monitorValue(state, returnValue));
+            entry.put("value", observations[i].monitorValue(state, slots[i].progress, returnValue));
         }
         return capture;
     }
@@ -1742,6 +1754,7 @@ public final class Interpreter {
         if (name.equals("FAIL")) return doFail(args, ctx);
         if (name.equals("UNWRAP")) return doUnwrap(args, ctx);
         if (name.equals("STOP_THREAD") || name.equals("KILL_THREAD")) return doStopThread(name, args, ctx);
+        if (name.equals("PROGRESS")) return doProgress(args, ctx);
         ExternalFunction ext = externals.get(name);
         if (ext != null) {
             // value -> Result.ok, exception -> Result.error; blocking externals release the baton (§3.1)
@@ -1940,6 +1953,21 @@ public final class Interpreter {
     private static Object stoppedValue(MultiRun.Slot slot) {
         if (slot.stopValue != null && !(slot.stopValue instanceof Map<?, ?> m && m.isEmpty())) return slot.stopValue;
         return slot.stopMessage != null ? slot.stopMessage : "Stopped";
+    }
+
+    /**
+     * PROGRESS(value) — spec v0.45.0: how far the calling thread has come. The value is kept, as
+     * a copy, in place of the one before: a worker's is read by its block's monitor in the thread
+     * information, and every thread's goes to the host's observer. In a monitor body it is the
+     * progress of the thread that runs the block, which the watchdog watches for.
+     */
+    private Object doProgress(List<Object> args, ParserRuleContext ctx) {
+        if (args.size() != 1) throw err("PROGRESS() requires a value argument", ctx);
+        Object value = Values.deepCopy(args.get(0));
+        MultiRun.Slot slot = ec().progressSlot;        // null: the main thread
+        if (slot != null) slot.progress = value;
+        if (threadObserver != null) threadObserver.progress(slot != null ? slot.tid : 0, value);
+        return Values.emptyObject();
     }
 
     /** SLEEP(ms) — cooperative pause (design §3, seam 1). Releases the baton so other fibers advance. */

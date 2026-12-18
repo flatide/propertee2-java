@@ -24,6 +24,7 @@ final class MultiRun {
         boolean entryCalled;         // its function's call has begun — the call its `onstop` belongs to
         Object stopValue;            // what its `onstop` block returned
         String stopMessage;          // who asked for its stop, as the `onstop` block's name tells it
+        Object progress;             // what PROGRESS last gave for it (spec v0.45.0); null until it has
         final List<MultiRun> nested = new ArrayList<>();   // the multi blocks it is running
 
         Slot(String key, int tid, MultiRun block) {

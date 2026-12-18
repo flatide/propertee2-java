@@ -175,6 +175,12 @@ public class ProperTeeInterpreter {
             final BuiltinFunctions.BuiltinFunction fn = e.getValue();
             interp.addBlockingExternal(e.getKey(), fn::call);    // may block -> off the baton, Result-wrapped
         }
+        // The program's root logical thread, as the host listener sees it (id 0).
+        final com.flatide.propertee2.scheduler.ThreadContext main = new com.flatide.propertee2.scheduler.ThreadContext();
+        main.id = 0;
+        main.name = "main";
+        main.state = com.flatide.propertee2.scheduler.ThreadState.RUNNING;
+
         // Surface multi worker threads to the host listener (created before each runs, completed/error after),
         // keyed by the worker's result-key name — so a host that observes a run sees alpha/beta/... threads.
         if (listener != null) {
@@ -208,6 +214,14 @@ public class ProperTeeInterpreter {
                     tc.state = com.flatide.propertee2.scheduler.ThreadState.STOPPED; tc.result = value;
                     listener.onThreadCompleted(tc);
                 }
+                // PROGRESS(value) (spec v0.45.0): the thread's progress, the main thread's under id 0.
+                // The thread's context keeps it, so the event that ends the thread still carries it.
+                @Override public void progress(int id, Object value) {
+                    com.flatide.propertee2.scheduler.ThreadContext tc = id == 0 ? main : ctxs.get(id);
+                    if (tc == null) return;
+                    tc.progress = value;
+                    listener.onThreadUpdated(tc);
+                }
             });
         }
 
@@ -224,10 +238,6 @@ public class ProperTeeInterpreter {
 
         // Register the program's root logical thread with the host listener so it can observe the run
         // (the run-detail "threads"); fire created before the run so a poller sees it during execution.
-        com.flatide.propertee2.scheduler.ThreadContext main = new com.flatide.propertee2.scheduler.ThreadContext();
-        main.id = 0;
-        main.name = "main";
-        main.state = com.flatide.propertee2.scheduler.ThreadState.RUNNING;
         if (listener != null) listener.onThreadCreated(main);
 
         try {

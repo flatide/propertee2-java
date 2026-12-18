@@ -1,8 +1,8 @@
 # propertee2-java runtime notes
 
 The language is specified in [`LANGUAGE.md`](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md)
-in the ProperTee repository, and this repository keeps no copy of it. propertee2-java 0.59.0
-implements spec **v0.44.0**; [Spec versions and releases](#spec-versions-and-releases) gives the
+in the ProperTee repository, and this repository keeps no copy of it. propertee2-java 0.60.0
+implements spec **v0.45.0**; [Spec versions and releases](#spec-versions-and-releases) gives the
 release that implemented each version.
 
 These notes say how this runtime carries out the spec: the classes behind a rule, the Java host
@@ -93,8 +93,8 @@ Registering an external under an interpreter-dispatched name is refused by
 `Engine.requireReplaceableName`, enforced in `Engine.register*`,
 `Interpreter.addRawBuiltin`/`addBlockingExternal`, and the v1 façade's `BuiltinFunctions.register*`.
 The full dispatch order is ignored functions → script functions →
-`PRINT`/`PRINTF`/`SLEEP`/`FAIL`/`UNWRAP`/`STOP_THREAD`/`KILL_THREAD` → host externals → builtin
-catalog.
+`PRINT`/`PRINTF`/`SLEEP`/`FAIL`/`UNWRAP`/`STOP_THREAD`/`KILL_THREAD`/`PROGRESS` → host externals →
+builtin catalog.
 
 ## [Reserved Function Names](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#reserved-function-names)
 
@@ -114,6 +114,22 @@ thread-observer state.
 - The guaranteed final iteration runs when the in-flight sleep expires.
 - A monitor body may suspend — `SLEEP` and blocking calls are legal there — while workers keep
   completing.
+
+## [Thread Progress](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#thread-progress)
+
+**0.60.0** (spec v0.45.0). `PROGRESS` is dispatched by the interpreter (`doProgress`), since it
+has to know the thread it is called in. `ExecContext.progressSlot` is whose progress a call gives:
+a worker's own `MultiRun.Slot`, in a monitor the slot of the thread that runs the block (read on
+that thread when the block starts, so a monitor inside a monitor gives the same thread's), and
+null for the main thread. The value is copied into `Slot.progress`, and the monitor's capture
+copies it from there into the thread information (`WorkerShellObservation.monitorValue`). Fixture
+`198_progress`.
+
+A host is told at every call: `Interpreter.ThreadObserver.progress(id, value)`, with id 0 for the
+main thread — on the baton, so it has to be quick. The v1 façade puts the value in the thread's
+`ThreadContext.progress` and calls `SchedulerListener.onThreadUpdated`, which it had not called
+until now; the context keeps the value, so `onThreadCompleted` and `onThreadError` still carry the
+last progress. The main thread's progress is kept nowhere else: no script can read it.
 
 ## [Stopping a Thread](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#stopping-a-thread)
 
@@ -400,6 +416,7 @@ The release that first implemented each spec version (the details are in
 
 | Spec | propertee2-java |
 | --- | --- |
+| v0.45.0 | 0.60.0 |
 | v0.44.0 | 0.59.0 |
 | v0.43.0 | 0.57.0 |
 | v0.42.0 | 0.56.0 |

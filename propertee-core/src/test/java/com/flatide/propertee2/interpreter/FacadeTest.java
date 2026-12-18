@@ -195,7 +195,7 @@ class FacadeTest {
         java.util.Set<String> names = builtins.knownFunctionNames();
         // Interpreter-dispatched names (not in the catalog).
         assertEquals(true, names.containsAll(java.util.Set.of("PRINT", "PRINTF", "SLEEP", "FAIL", "UNWRAP",
-                "STOP_THREAD", "KILL_THREAD")));
+                "STOP_THREAD", "KILL_THREAD", "PROGRESS")));
         // Catalog: pure, host-gated, and blocking builtins are all callable names.
         assertEquals(true, names.containsAll(java.util.Set.of("SUM", "TRUNC", "FORMAT", "TEXT", "ALIGN_RIGHT", "CONTAINS", "JSON_PARSE", "ENV", "SHELL", "HTTP_GET")));
         // Host registrations on this instance.
@@ -612,6 +612,78 @@ class FacadeTest {
     }
 
     // ---- onerror (spec v0.37.0) --------------------------------------------
+
+    /**
+     * Spec v0.45.0: every PROGRESS call reaches the listener as an update of the thread it is the
+     * progress of — a worker's own, the main thread's under id 0, and from a monitor body the
+     * thread's that runs the block. The event that ends a thread still carries its last progress.
+     */
+    @Test void progressReachesTheHostListener() {
+        List<String> stdoutLines = new java.util.concurrent.CopyOnWriteArrayList<>();
+        ProperTeeInterpreter visitor = facade(stdoutLines, new ArrayList<>(), new BuiltinFunctions[1]);
+        Map<String, List<Object>> updates = new java.util.concurrent.ConcurrentHashMap<>();
+        Map<String, String> ended = new java.util.concurrent.ConcurrentHashMap<>();
+        Map<String, Integer> ids = new java.util.concurrent.ConcurrentHashMap<>();
+        com.flatide.propertee2.scheduler.SchedulerListener listener = new com.flatide.propertee2.scheduler.SchedulerListener() {
+            private String key(com.flatide.propertee2.scheduler.ThreadContext t) {
+                return t.resultKeyName != null ? t.resultKeyName : t.name;
+            }
+            @Override public void onThreadCreated(com.flatide.propertee2.scheduler.ThreadContext t) {
+                ids.put(key(t), t.id);
+                assertEquals(null, t.progress);
+            }
+            @Override public void onThreadUpdated(com.flatide.propertee2.scheduler.ThreadContext t) {
+                assertEquals(com.flatide.propertee2.scheduler.ThreadState.RUNNING, t.state);
+                updates.computeIfAbsent(key(t), k -> new java.util.concurrent.CopyOnWriteArrayList<>()).add(t.progress);
+            }
+            @Override public void onThreadCompleted(com.flatide.propertee2.scheduler.ThreadContext t) {
+                ended.put(key(t), t.state + " " + t.progress);
+            }
+            @Override public void onThreadError(com.flatide.propertee2.scheduler.ThreadContext t) {
+                ended.put(key(t), t.state + " " + t.progress);
+            }
+        };
+        ProperTeeParser.RootContext tree = ScriptParser.parse(
+                "function work(n) do\n" +
+                "    PROGRESS(n + \" started\")\n" +
+                "    SLEEP(50)\n" +
+                "    state = {\"n\": n, \"done\": true}\n" +
+                "    PROGRESS(state)\n" +
+                "    state.done = false\n" +
+                "    return n\n" +
+                "end\n" +
+                "function quiet() do\n" +
+                "    return 0\n" +
+                "end\n" +
+                "PROGRESS(\"starting\")\n" +
+                "multi r do\n" +
+                "    thread a: work(1)\n" +
+                "    thread b: work(2)\n" +
+                "    thread q: quiet()\n" +
+                "    thread bad: PROGRESS()\n" +
+                "monitor 20\n" +
+                "    if r.a.status == \"done\" and r.b.status == \"done\" then\n" +
+                "        PROGRESS(r.a.value.progress.n + r.b.value.progress.n)\n" +
+                "    end\n" +
+                "end\n" +
+                "PROGRESS(100)\n", new ArrayList<>());
+        org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(10),
+                () -> new Scheduler(visitor, listener).run(visitor.createRootStepper(tree)));
+
+        assertEquals(0, ids.get("main"));
+        assertTrue(ids.get("a") > 0 && ids.get("b") > 0, ids.toString());
+        // the main thread: its own calls, and the one its block's monitor made for it
+        assertEquals(List.of("starting", 3, 100), updates.get("main"));
+        assertEquals(List.of("1 started", Map.of("n", 1, "done", true)), updates.get("a"));
+        assertEquals(List.of("2 started", Map.of("n", 2, "done", true)), updates.get("b"));
+        assertEquals(null, updates.get("q"));          // a thread that gives none is never updated
+        assertEquals(null, updates.get("bad"));
+        assertEquals("COMPLETED {n=1, done=true}", ended.get("a"));   // the copy: `state.done = false` came later
+        assertEquals("COMPLETED {n=2, done=true}", ended.get("b"));
+        assertEquals("COMPLETED null", ended.get("q"));
+        assertEquals("ERROR null", ended.get("bad"));
+        assertEquals("COMPLETED 100", ended.get("main"));
+    }
 
     private static ProperTeeInterpreter facade(List<String> stdoutLines, List<String> stderrLines,
                                                BuiltinFunctions[] built) {

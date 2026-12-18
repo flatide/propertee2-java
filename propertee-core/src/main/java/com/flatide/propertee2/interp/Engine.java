@@ -116,11 +116,12 @@ public final class Engine {
 
     /**
      * Names dispatched by the interpreter itself, not via the builtin catalog: PRINT/PRINTF write to
-     * the output sink, SLEEP suspends, FAIL/UNWRAP raise errors at the call site's position, and
-     * STOP_THREAD/KILL_THREAD end threads of the caller's multi block (spec v0.39.0).
+     * the output sink, SLEEP suspends, FAIL/UNWRAP raise errors at the call site's position,
+     * STOP_THREAD/KILL_THREAD end threads of the caller's multi block (spec v0.39.0), and PROGRESS
+     * gives the calling thread's progress (spec v0.45.0).
      */
     public static final Set<String> INTERPRETER_DISPATCHED_NAMES =
-            Set.of("PRINT", "PRINTF", "SLEEP", "FAIL", "UNWRAP", "STOP_THREAD", "KILL_THREAD");
+            Set.of("PRINT", "PRINTF", "SLEEP", "FAIL", "UNWRAP", "STOP_THREAD", "KILL_THREAD", "PROGRESS");
 
     /**
      * Interpreter-dispatched names cannot be replaced by externals — registering one is a host-API
@@ -130,7 +131,7 @@ public final class Engine {
     public static String requireReplaceableName(String name) {
         if (INTERPRETER_DISPATCHED_NAMES.contains(name)) {
             throw new IllegalArgumentException("Cannot register an external function named '" + name
-                    + "': interpreter-dispatched names (PRINT, PRINTF, SLEEP, FAIL, UNWRAP, STOP_THREAD, KILL_THREAD) cannot be replaced");
+                    + "': interpreter-dispatched names (PRINT, PRINTF, SLEEP, FAIL, UNWRAP, STOP_THREAD, KILL_THREAD, PROGRESS) cannot be replaced");
         }
         return name;
     }

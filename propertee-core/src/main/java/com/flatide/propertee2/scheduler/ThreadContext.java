@@ -13,6 +13,8 @@ public class ThreadContext {
     public ThreadState state = ThreadState.READY;
     public boolean inThreadContext = false;
     public Object result = null;
+    /** What {@code PROGRESS} last gave for the thread (spec v0.45.0); null until it has. */
+    public Object progress = null;
     public Throwable error = null;
     public Integer parentId = null;
     public String resultKeyName = null;

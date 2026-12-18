@@ -139,7 +139,9 @@ public final class Fixtures {
             // spec v0.42.0: several LIST_DIR / LIST_DIR_NAMES name patterns in one (host-injected testDir)
             "196_list_dir_patterns",
             // spec v0.43.0: file encodings — text files that are not UTF-8 (host-injected testDir)
-            "197_file_encodings");
+            "197_file_encodings",
+            // spec v0.45.0: PROGRESS — a thread's progress, read by its block's monitor
+            "198_progress");
 
     /** Load a fixture's source ({@code <name>.tee}) from the test classpath. */
     public static String source(String name) {

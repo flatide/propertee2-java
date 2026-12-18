@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.60.0
+
+**Spec v0.45.0 — a thread's progress: `PROGRESS`.** No grammar change (192 conformance fixtures;
+`198_progress` is new). A monitor saw that a worker was running and the newest line of its `SHELL`
+command, but not how far the worker's own code had come, and a host saw only a thread's state.
+
+- **`PROGRESS(value)`** keeps `value`, any value, as the progress of the thread that calls it, in
+  place of the one before, and returns `{}`. It takes exactly one argument:
+  `PROGRESS() requires a value argument`.
+- **The monitor's thread information has a `progress` field** after `state` — the value the worker
+  gave last, `{}` until it has given one, still there after the worker has ended. A monitor that
+  prints, compares or loops over the whole object meets the new field.
+- **In a monitor body `PROGRESS` is the progress of the thread that runs the block**: a worker of
+  an outer block, whose monitor then reads it, or the main thread.
+- **Outside a `multi` block it is the main thread's progress**, which no monitor reads.
+- Host API:
+  - `Interpreter.ThreadObserver.progress(id, value)`, a default method that does nothing, is
+    called at every `PROGRESS` — `id` 0 for the main thread.
+  - The façade's `ThreadContext` has a `progress` field, and each `PROGRESS` reaches the
+    listener as `SchedulerListener.onThreadUpdated`, which the façade had never called. The
+    event that ends a thread still carries its last progress.
+  - `PROGRESS` is an interpreter-dispatched name: `Engine.registerExternal("PROGRESS", ...)` is
+    refused, and `BuiltinFunctions.knownFunctionNames()` lists it.
+- Tests: fixture 198, `ProgressTest` (modules, a monitor inside a monitor, a block without a
+  result variable), `FacadeTest.progressReachesTheHostListener`.
+
 ## 0.59.0
 
 **Spec v0.44.0 — file encodings: the list is closed.** No grammar change (191 conformance
