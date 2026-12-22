@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.61.0
+
+**Spec v0.46.0 — `LIST_DIR`: options for types and hidden entries.** No grammar change (193
+conformance fixtures; `199_list_dir_options` is new, `140_list_dir_pattern` asks for hidden
+entries where it lists them). `LIST_DIR` and `LIST_DIR_NAMES` listed everything, and a script that
+wanted only folders, only files, or no hidden entries filtered in a loop.
+
+- **Behavior change: hidden entries are left out.** An entry whose name starts with a dot is listed
+  only with `{"hidden": true}`, whatever the pattern: `LIST_DIR(path, ".env*")` gives an empty
+  array.
+- **Both take an options object as their last argument**:
+  `LIST_DIR(".", "*.png", {"type": "file", "hidden": true})`. `type` is `"file"`, `"dir"` or
+  `"link"`, or several separated by commas (`"dir, file"`), and is compared with the `type` the
+  listing gives — to `LIST_DIR_NAMES` every link is a `"link"`. The options need no pattern before
+  them: `LIST_DIR(path, {"type": "dir"})`.
+- An unknown type or option is an error Result
+  (`LIST_DIR() unsupported type 'folder' (use file, dir or link)`,
+  `LIST_DIR() unsupported option 'hiden' (use type or hidden)`). Options that are not an object, a
+  `type` that is not a string and a `hidden` that is not a boolean are runtime errors. A third
+  argument used to be ignored.
+- Host API: unchanged. A `PlatformProvider` still lists every entry, hidden ones included; the
+  built-in applies the options to what it lists.
+- Tests: fixture 199, `ListDirTest` (links under both functions, the same listing through the v1
+  provider, a provider that only lists).
+
 ## 0.60.0
 
 **Spec v0.45.0 — a thread's progress: `PROGRESS`.** No grammar change (192 conformance fixtures;

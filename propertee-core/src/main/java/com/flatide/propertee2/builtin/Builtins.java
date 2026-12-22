@@ -25,9 +25,11 @@ import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicLong;
@@ -834,16 +836,15 @@ public final class Builtins {
         }));
 
         b.register("LIST_DIR", Kind.HOST_GATED, args -> {
-            String path = string("LIST_DIR", arg("LIST_DIR", args, 0));
-            String pattern = args.size() > 1 ? string("LIST_DIR", args.get(1)) : null;
-            String problem = pattern != null ? patternProblem("LIST_DIR", pattern) : null;
-            if (problem != null) return Result.error(problem);
+            Listing want = Listing.of("LIST_DIR", args);
+            if (want.problem() != null) return Result.error(want.problem());
             return ioResult(() -> {
                 // Without a pattern, the one-argument call a provider has always implemented.
-                List<PlatformProvider.DirEntry> entries = pattern == null
-                        ? platform.listDir(path) : platform.listDir(path, pattern);
+                List<PlatformProvider.DirEntry> entries = want.pattern() == null
+                        ? platform.listDir(want.path()) : platform.listDir(want.path(), want.pattern());
                 List<Object> out = new ArrayList<>();
                 for (PlatformProvider.DirEntry e : entries) {
+                    if (!want.lists(e)) continue;
                     Map<String, Object> m = new LinkedHashMap<>();
                     m.put("name", e.name());
                     m.put("type", e.type());
@@ -858,13 +859,12 @@ public final class Builtins {
         // — a link is a "link" — so a large directory of links lists without touching what they
         // point to.
         b.register("LIST_DIR_NAMES", Kind.HOST_GATED, args -> {
-            String path = string("LIST_DIR_NAMES", arg("LIST_DIR_NAMES", args, 0));
-            String pattern = args.size() > 1 ? string("LIST_DIR_NAMES", args.get(1)) : null;
-            String problem = pattern != null ? patternProblem("LIST_DIR_NAMES", pattern) : null;
-            if (problem != null) return Result.error(problem);
+            Listing want = Listing.of("LIST_DIR_NAMES", args);
+            if (want.problem() != null) return Result.error(want.problem());
             return ioResult(() -> {
                 List<Object> out = new ArrayList<>();
-                for (PlatformProvider.DirEntry e : platform.listDirNames(path, pattern)) {
+                for (PlatformProvider.DirEntry e : platform.listDirNames(want.path(), want.pattern())) {
+                    if (!want.lists(e)) continue;
                     Map<String, Object> m = new LinkedHashMap<>();
                     m.put("name", e.name());
                     m.put("type", e.type());
@@ -916,6 +916,55 @@ public final class Builtins {
                 throw new TeeError("FILE_LINES() cannot read '" + path + "': " + e.getMessage());
             }
         });
+    }
+
+    /**
+     * What a LIST_DIR / LIST_DIR_NAMES call asks for: {@code (path, [pattern], [options])}, where the
+     * options are an object and always the last argument, so {@code LIST_DIR(path, {"type": "dir"})}
+     * needs no pattern (spec v0.46.0). {@code types} is null when every type is listed;
+     * {@code problem} is the error Result's message, or null. The provider lists every entry, hidden
+     * ones included, and {@link #lists} keeps those asked for, so any host's listing follows the options.
+     */
+    private record Listing(String path, String pattern, Set<String> types, boolean hidden, String problem) {
+
+        private static final Set<String> TYPES = Set.of("file", "dir", "link");
+
+        static Listing of(String fn, List<Object> args) {
+            String path = string(fn, arg(fn, args, 0));
+            boolean optionsOnly = args.size() == 2 && args.get(1) instanceof Map;
+            String pattern = args.size() > 1 && !optionsOnly ? string(fn, args.get(1)) : null;
+            Object options = optionsOnly ? args.get(1) : args.size() > 2 ? args.get(2) : Map.of();
+            if (!(options instanceof Map<?, ?> given)) throw new TeeError(fn + "() options must be an object");
+
+            String problem = pattern != null ? patternProblem(fn, pattern) : null;
+            Set<String> types = null;
+            boolean hidden = false;
+            for (Map.Entry<?, ?> option : given.entrySet()) {
+                Object value = option.getValue();
+                if ("type".equals(option.getKey())) {
+                    if (!(value instanceof String text)) throw new TeeError(fn + "() option type must be a string");
+                    types = new HashSet<>();
+                    for (String one : text.split(",", -1)) {
+                        String type = one.replaceAll("^ +| +$", "");
+                        types.add(type);
+                        if (problem == null && !TYPES.contains(type)) {
+                            problem = fn + "() unsupported type '" + type + "' (use file, dir or link)";
+                        }
+                    }
+                } else if ("hidden".equals(option.getKey())) {
+                    if (!(value instanceof Boolean flag)) throw new TeeError(fn + "() option hidden must be a boolean");
+                    hidden = flag;
+                } else if (problem == null) {
+                    problem = fn + "() unsupported option '" + option.getKey() + "' (use type or hidden)";
+                }
+            }
+            return new Listing(path, pattern, types, hidden, problem);
+        }
+
+        /** An entry whose name starts with a dot is hidden, on every file system. */
+        boolean lists(PlatformProvider.DirEntry e) {
+            return (hidden || !e.name().startsWith(".")) && (types == null || types.contains(e.type()));
+        }
     }
 
     /**

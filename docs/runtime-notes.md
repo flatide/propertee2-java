@@ -1,8 +1,8 @@
 # propertee2-java runtime notes
 
 The language is specified in [`LANGUAGE.md`](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md)
-in the ProperTee repository, and this repository keeps no copy of it. propertee2-java 0.60.0
-implements spec **v0.45.0**; [Spec versions and releases](#spec-versions-and-releases) gives the
+in the ProperTee repository, and this repository keeps no copy of it. propertee2-java 0.61.0
+implements spec **v0.46.0**; [Spec versions and releases](#spec-versions-and-releases) gives the
 release that implemented each version.
 
 These notes say how this runtime carries out the spec: the classes behind a rule, the Java host
@@ -297,6 +297,13 @@ interfaces uses it too. A provider still receives the script's `pattern` string 
 that matches names itself reads it with `new NamePattern(pattern)`; a single pattern is read
 exactly as before.
 
+**0.61.0** (spec v0.46.0). The options are read and applied in the built-in
+(`Builtins.Listing`), after the provider has listed: a provider's `listDir` and `listDirNames`
+still return every entry, hidden ones included, so a host's own provider follows the options
+without a change. Hidden entries are therefore still examined, and `LIST_DIR` still follows every
+link whatever `type` asks for — on a directory of many links `LIST_DIR_NAMES` stays the fast one.
+Fixture `199_list_dir_options`, `ListDirTest`.
+
 ## [Shell](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#shell)
 
 **0.48.0.** Started with `--show-shell`, the `propertee2` CLI also writes a command's output to
@@ -416,6 +423,7 @@ The release that first implemented each spec version (the details are in
 
 | Spec | propertee2-java |
 | --- | --- |
+| v0.46.0 | 0.61.0 |
 | v0.45.0 | 0.60.0 |
 | v0.44.0 | 0.59.0 |
 | v0.43.0 | 0.57.0 |

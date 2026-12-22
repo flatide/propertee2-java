@@ -35,6 +35,8 @@ public interface PlatformProvider {
      * so existing providers keep working; {@code DefaultPlatformProvider} matches while it reads.
      * LIST_DIR without a pattern still calls {@link #listDir(String)}; a provider that restricts
      * paths there overrides this and {@link #listDirNames} too, as it does {@link #readAt}.
+     * A listing holds the hidden entries too: the built-in leaves out what the script's options do
+     * not ask for (spec v0.46.0).
      */
     default List<FileEntry> listDir(String path, String pattern) {
         List<FileEntry> all = listDir(path);

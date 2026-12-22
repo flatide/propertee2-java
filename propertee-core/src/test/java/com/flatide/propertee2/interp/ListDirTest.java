@@ -172,7 +172,59 @@ class ListDirTest {
     @Test void aPatternMustBeAString() {
         assertEquals("Runtime error: Runtime Error at line 1:1: LIST_DIR() requires a string argument\n", cli("LIST_DIR(d, 5)\n"));
         assertEquals("Runtime error: Runtime Error at line 1:1: LIST_DIR_NAMES() requires a string argument\n",
-                cli("LIST_DIR_NAMES(d, {})\n"));
+                cli("LIST_DIR_NAMES(d, {}, {})\n"));
+    }
+
+    /**
+     * Spec v0.46.0: {@code type} is the entry's type as the listing gives it, so a link LIST_DIR
+     * follows is what it points to, and to LIST_DIR_NAMES every link is a "link".
+     */
+    @Test void typesAreTheOnesTheListingGives() throws IOException {
+        linkedTree();
+        Files.createSymbolicLink(dir.resolve(".to-a"), Path.of("a.txt"));
+        String script = """
+                function names(entries) do
+                    out = []
+                    loop e in entries do
+                        out = PUSH(out, e.name)
+                    end
+                    return out
+                end
+                loop type in ["file", "dir", "link", "file, link"] do
+                    PRINT(names(UNWRAP(LIST_DIR(d, {"type": type}))), names(UNWRAP(LIST_DIR_NAMES(d, {"type": type}))))
+                end
+                PRINT(names(UNWRAP(LIST_DIR(d, "*to-a", {"type": "file", "hidden": true}))))
+                PRINT(names(UNWRAP(LIST_DIR_NAMES(d, "*to-a", {"type": "link", "hidden": true}))))
+                PRINT(LIST_DIR(d + "/missing", {"type": "file"}).value)
+                """;
+        String expected = """
+                [ 'a.txt', 'to-a' ] [ 'a.txt' ]
+                [ 'sub', 'to-sub' ] [ 'sub' ]
+                [ 'broken', 'loop1', 'loop2' ] [ 'broken', 'loop1', 'loop2', 'to-a', 'to-sub' ]
+                [ 'a.txt', 'broken', 'loop1', 'loop2', 'to-a' ] [ 'a.txt', 'broken', 'loop1', 'loop2', 'to-a', 'to-sub' ]
+                [ '.to-a', 'to-a' ]
+                [ '.to-a', 'to-a' ]
+                """ + "No such file or directory: " + dir.resolve("missing") + "\n";
+        assertEquals(expected, cli(script));
+        assertEquals(expected, teebox(script));
+    }
+
+    /** A provider lists every entry; the options are applied to what it lists. */
+    @Test void aProviderThatOnlyListsFollowsTheOptions() {
+        PlatformProvider provider = new OnlyListDir(List.of(
+                new PlatformProvider.DirEntry(".git", "dir", 0),
+                new PlatformProvider.DirEntry(".rc", "file", 1),
+                new PlatformProvider.DirEntry("a.ice", "file", 2),
+                new PlatformProvider.DirEntry("b.ice", "dir", 0)));
+        assertEquals("""
+                [ { "name": 'a.ice', "type": 'file', "size": 2 }, { "name": 'b.ice', "type": 'dir', "size": 0 } ]
+                [ { "name": 'b.ice', "type": 'dir', "size": 0 } ]
+                [ { "name": '.git', "type": 'dir' }, { "name": 'b.ice', "type": 'dir' } ]
+                """, new Engine().run("""
+                PRINT(UNWRAP(LIST_DIR(d)))
+                PRINT(UNWRAP(LIST_DIR(d, "*.ice", {"type": "dir"})))
+                PRINT(UNWRAP(LIST_DIR_NAMES(d, {"type": "dir", "hidden": true})))
+                """, Map.of("d", "/virtual"), provider));
     }
 
     @Test void aProviderThatOnlyListsStillFiltersAndNames() {

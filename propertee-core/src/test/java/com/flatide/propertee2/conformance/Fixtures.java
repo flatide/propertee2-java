@@ -141,7 +141,9 @@ public final class Fixtures {
             // spec v0.43.0: file encodings — text files that are not UTF-8 (host-injected testDir)
             "197_file_encodings",
             // spec v0.45.0: PROGRESS — a thread's progress, read by its block's monitor
-            "198_progress");
+            "198_progress",
+            // spec v0.46.0: LIST_DIR / LIST_DIR_NAMES options — type and hidden (host-injected testDir)
+            "199_list_dir_options");
 
     /** Load a fixture's source ({@code <name>.tee}) from the test classpath. */
     public static String source(String name) {
