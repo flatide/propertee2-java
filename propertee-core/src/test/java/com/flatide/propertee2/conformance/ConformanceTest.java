@@ -18,13 +18,13 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * Semantic conformance: run each fixture through the {@link Engine} and diff stdout against
- * {@code .expected} (design §10.1 PE). All 193 fixtures pass — including multi/thread/monitor and the
+ * {@code .expected} (design §10.1 PE). All 194 fixtures pass — including multi/thread/monitor and the
  * host tail, with the documented host injections (-p properties, ENV/file via the default platform,
  * external functions, hidden keywords / ignored functions) configured per fixture below.
  */
 class ConformanceTest {
 
-    /** All 193 fixtures now pass; nothing is deferred. */
+    /** All 194 fixtures now pass; nothing is deferred. */
     static final Set<String> PENDING = Set.of();
 
     /** Host-injected built-in properties (the {@code -p} flag) for fixtures that need them. */
@@ -109,6 +109,13 @@ class ConformanceTest {
                 return new ModuleSource(request.moduleId(), version, "fixture:" + resource,
                         Fixtures.supportingSource(resource));
             });
+            case "200_nested_imports" -> e.setModuleResolver(request -> {
+                Integer version = request.version();
+                if (version == null && request.moduleId().equals("shop.text")) version = 2;
+                String resource = request.moduleId().replace('.', '/') + (version != null ? "." + version : "") + ".tee";
+                return new ModuleSource(request.moduleId(), version, "fixture:" + resource,
+                        Fixtures.supportingSource(resource));
+            });
             default -> { }
         }
         return e;
@@ -141,7 +148,7 @@ class ConformanceTest {
 
     @Test
     void allFixturesCovered() {
-        assertEquals(193, allFixtures().size());
-        assertEquals(193, Fixtures.ALL.size());
+        assertEquals(194, allFixtures().size());
+        assertEquals(194, Fixtures.ALL.size());
     }
 }

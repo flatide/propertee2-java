@@ -1,8 +1,8 @@
 # propertee2-java runtime notes
 
 The language is specified in [`LANGUAGE.md`](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md)
-in the ProperTee repository, and this repository keeps no copy of it. propertee2-java 0.61.0
-implements spec **v0.46.0**; [Spec versions and releases](#spec-versions-and-releases) gives the
+in the ProperTee repository, and this repository keeps no copy of it. propertee2-java 0.62.0
+implements spec **v0.47.0**; [Spec versions and releases](#spec-versions-and-releases) gives the
 release that implemented each version.
 
 These notes say how this runtime carries out the spec: the classes behind a rule, the Java host
@@ -99,6 +99,21 @@ builtin catalog.
 ## [Reserved Function Names](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#reserved-function-names)
 
 Enforced in `Interpreter.defineFunction`, before registration, with the definition's line:col.
+
+## [Modules that import](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#modules-that-import)
+
+`ModuleLoader` loads the imports of the entry and of its modules depth first, in the order they are
+written (spec v0.47.0). A module's own checks — syntax, load-time rules, function names — come before
+its imports, so the first error is the first one met on that way. The resolver's answer is kept per
+`ModuleRequest` and the `ModuleInstance` per identity (`util.file.2`), which is what makes a run have
+one of each; the path of modules being loaded finds a circle. A `ModuleInstance` holds its own
+aliases, and a call looks its alias up in the module it stands in
+(`Interpreter.resolveCallModule`). `modulesByIdentity` holds every module of the run, so a `multi`
+snapshots the ones only another module imports too.
+
+In a session, `Interpreter.resolveModules` keeps the modules that the aliases not re-imported use, and
+gives a module loaded again to those that use it in the same version. A circle is looked for among the
+modules a snippet loads, not through the ones the session keeps. Fixture `200_nested_imports`, `ImportTest`.
 
 ## [Concurrency Limit (`limit`)](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#concurrency-limit-limit)
 
@@ -423,6 +438,7 @@ The release that first implemented each spec version (the details are in
 
 | Spec | propertee2-java |
 | --- | --- |
+| v0.47.0 | 0.62.0 |
 | v0.46.0 | 0.61.0 |
 | v0.45.0 | 0.60.0 |
 | v0.44.0 | 0.59.0 |

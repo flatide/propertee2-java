@@ -1,7 +1,25 @@
 # Changelog
 
-## Unreleased
+## 0.62.0
 
+**Spec v0.47.0 — a module can import other modules.** No grammar change (194 conformance fixtures;
+`200_nested_imports` is new). An imported source could not contain imports.
+
+- **An imported source can have imports of its own**, to any depth, under aliases only that source
+  sees. All of them are resolved, parsed and validated before the first statement, by `--check` too,
+  and an error in a module's import names that module's source, line and column.
+- **A run has one instance of each module/version**, whoever imports it: `config::init(...)` in the
+  entry is seen by every module that imports `config`.
+- **A circular import is refused before the first statement**:
+  `Circular import: report -> util.config -> report`.
+- **For hosts:** the `ModuleResolver` is asked for the modules' imports too, once per
+  `ModuleRequest` in a run. A request without a version and one that names the version it resolved to
+  are two requests.
+- **In a session** (REPL, `Engine.Session`), a module imported later joins the ones already loaded,
+  and shares the instance of a module they have. Importing under a bound alias still loads the
+  current content with empty globals, and with it the modules only that one used. The other modules
+  of the session that use a module loaded again get the new instance; one that uses it in an older
+  version stays on that version.
 - **Tests:** fixture `199_list_dir_options` runs the threads of its last block one at a time
   (`limit 1`). Calls to file functions run side by side, the check of their arguments included, so
   the order of the error lines varied and the test could fail with nothing wrong. No runtime change.

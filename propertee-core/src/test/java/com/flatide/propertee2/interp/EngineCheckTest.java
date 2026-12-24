@@ -100,7 +100,8 @@ class EngineCheckTest {
         Map<String, String> sources = Map.of(
                 "good", "PRINT(\"top level\")\nFAIL_AT_ONCE()\nfunction f() do\n    return 1\nend\n",
                 "broken", "function f() do\n    x = (\nend\n",
-                "nested", "import good as g\n",
+                "nested", "import good as g\nimport caps as c\n",
+                "circle", "import circle as c\n",
                 "loose", "break\n",
                 "caps", "function FOO() do\nend\n",
                 "blocked", "function f() do\n    SHELL(\"x\")\nend\n");
@@ -111,7 +112,8 @@ class EngineCheckTest {
         cases.put("import good as g\nimport good as g\n", "runtime: Runtime Error at line 2:1: Duplicate import alias 'g'");
         cases.put("import good.0 as g\n", "runtime: Runtime Error at line 1:1: Module version must be a canonical positive integer");
         cases.put("import broken as b\n", "runtime: Runtime Error at module:broken line 3:1: Invalid module 'broken': syntax error at 3:1 - mismatched input 'end' expecting {'(', '-', '{', '[', 'not', 'true', 'false', 'null', '::', ID, INTEGER, STRING}");
-        cases.put("import nested as n\n", "runtime: Runtime Error at module:nested line 1:1: Imported module 'nested' cannot contain import statements");
+        cases.put("import nested as n\n", "runtime: Runtime Error at module:caps line 1:1: Cannot define function 'FOO': all-uppercase names are reserved for built-in and host functions");
+        cases.put("import circle as c\n", "runtime: Runtime Error at module:circle line 1:1: Circular import: circle -> circle");
         cases.put("import loose as l\n", "runtime: Runtime Error at module:loose line 1:1: 'break' must be inside a loop");
         cases.put("import caps as c\n", "runtime: Runtime Error at module:caps line 1:1: Cannot define function 'FOO': all-uppercase names are reserved for built-in and host functions");
         cases.put("import blocked as b\n", "runtime: Runtime Error at module:blocked line 2:5: 'SHELL' is not available in this environment");

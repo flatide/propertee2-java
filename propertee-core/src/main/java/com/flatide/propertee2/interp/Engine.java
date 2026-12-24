@@ -186,7 +186,7 @@ public final class Engine {
     public void check(String source) {
         ProperTeeParser.RootContext root = Parsing.parse(source, sourceId);
         refuseAtLoad(root, hiddenKeywords, ignoredFunctions);
-        ModuleLoader.load(root, moduleResolver, hiddenKeywords, ignoredFunctions);
+        ModuleLoader.load(root, moduleResolver, hiddenKeywords, ignoredFunctions, Map.of());
     }
 
     /** Run with no host-injected properties and the default platform. */

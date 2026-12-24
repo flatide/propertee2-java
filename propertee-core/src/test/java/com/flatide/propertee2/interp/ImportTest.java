@@ -93,17 +93,140 @@ class ImportTest {
         assertEquals("2\n", out);
     }
 
-    @Test void nestedImportFailsBeforeEntrySideEffects() {
-        String out = new Engine().setModuleResolver(modules(Map.of("outer", """
-                import inner as i
-                function f() do return 1 end
-                """))).run("""
-                import outer as o
-                PRINT("must not run")
+    /** Spec v0.47.0: a module imports too, sees its own aliases only, and passes nothing on. */
+    @Test void aModuleImportsAnotherAndKeepsItsAliasesToItself() {
+        Map<String, String> sources = Map.of(
+                "outer", """
+                        import inner as i
+                        PRINT("outer top level")
+                        function f(list) do
+                            changed = i::touch(list)
+                            changed.2 = "outer"
+                            return [list, changed]
+                        end
+                        function entrys() do return e::anything() end
+                        """,
+                "inner", """
+                        PRINT("inner top level")
+                        function touch(list) do
+                            list.1 = "inner"
+                            return list
+                        end
+                        """);
+        Engine engine = new Engine().setModuleResolver(modules(sources));
+
+        assertEquals("[ [ 1, 2 ], [ 'inner', 'outer' ] ]\n",
+                engine.run("import outer as o\nPRINT(o::f([1, 2]))\n"));
+        assertEquals("Runtime error: Runtime Error at line 2:1: Unknown module alias 'i'\n",
+                engine.run("import outer as o\ni::touch([1])\n"));
+        assertEquals("Runtime error: Runtime Error at module:outer line 8:29: Unknown module alias 'e'\n",
+                engine.run("import outer as o\nimport inner as e\no::entrys()\n"));
+    }
+
+    /** One instance of a module and version in a run, whoever imports it; another version is another module. */
+    @Test void everyImporterSharesTheModule() {
+        Map<String, String> sources = Map.of(
+                "config", """
+                        function init(v) do ::v = v end
+                        function get() do return ::v end
+                        """,
+                "config.1", "function get() do return \"version 1\" end\n",
+                "report", """
+                        import config as settings
+                        import config.1 as old
+                        function make() do return settings::get() + ", " + old::get() end
+                        function change(v) do settings::init(v) end
+                        """);
+
+        assertEquals("/etc/app, version 1\n/tmp\n", new Engine().setModuleResolver(modules(sources)).run("""
+                import report as r
+                import config as c
+                c::init("/etc/app")
+                PRINT(r::make())
+                r::change("/tmp")
+                PRINT(c::get())
+                """));
+    }
+
+    /** The host is asked once for a name: an import without a version is one version all through the run. */
+    @Test void aRunAsksTheHostOnceForEachImport() {
+        List<String> asked = new ArrayList<>();
+        Engine engine = new Engine().setModuleResolver(request -> {
+            asked.add(request.displayName());
+            String source = request.moduleId().equals("util")
+                    ? "function version() do return " + asked.size() + " end\n"
+                    : "import util as u\nfunction version() do return u::version() end\n";
+            int version = request.version() != null ? request.version() : 7;
+            return new ModuleSource(request.moduleId(), version, "module:" + request.moduleId(), source);
+        });
+
+        assertEquals("2 2 2\n", engine.run("""
+                import a as a
+                import b as b
+                import util as u
+                PRINT(a::version(), b::version(), u::version())
+                """));
+        assertEquals(List.of("a", "util", "b"), asked);
+        // the active version, named by its number, is that same module
+        assertEquals("Runtime error: Runtime Error at line 2:1: Duplicate import of module 'util.7'\n",
+                engine.run("import util as u\nimport util.7 as v\n"));
+    }
+
+    @Test void errorsInTheImportsOfAModuleNameThatModule() {
+        Map<String, String> sources = Map.of(
+                "missing", "import nowhere as n\n",
+                "lead", "import b as b\n",
+                "twice", "import leaf as a\nimport leaf as b\n",
+                "alias", "import leaf as a\nimport missing as a\n",
+                "broken", "import syntax as s\n",
+                "syntax", "function f( do\n",
+                "leaf", "function f() do return 1 end\n",
+                "b", "\nimport c as c\n",
+                "c", "import leaf as l\n import b as b\n");
+        Engine engine = new Engine().setModuleResolver(modules(sources));
+        Map.of("missing", "module:missing line 1:1: Module 'nowhere' was not found",
+                "twice", "module:twice line 2:1: Duplicate import of module 'leaf'",
+                "alias", "module:alias line 2:1: Duplicate import alias 'a'",
+                "b", "module:c line 2:2: Circular import: b -> c -> b",
+                "lead", "module:c line 2:2: Circular import: b -> c -> b"   // the circle, not the way to it
+        ).forEach((module, error) -> assertEquals("Runtime error: Runtime Error at " + error + "\n",
+                engine.run("import " + module + " as x\nPRINT(\"must not run\")\n")));
+        assertTrue(engine.run("import broken as x\n")
+                .startsWith("Runtime error: Runtime Error at module:syntax line 1:13: Invalid module 'syntax': "));
+    }
+
+    /** A worker reads the snapshot of a module only another module imports, and cannot write it. */
+    @Test void aWorkerReadsTheSnapshotOfAModuleItReachesThroughAnother() {
+        String out = new Engine().setModuleResolver(modules(Map.of(
+                "state", """
+                        function set(x) do ::x = x end
+                        function get() do return ::x end
+                        """,
+                "middle", """
+                        import state as s
+                        function set(x) do s::set(x) end
+                        function get() do return s::get() end
+                        function both() do
+                            multi r do
+                                thread a: s::get()
+                                thread b: get()
+                            end
+                            return [r.a.value, r.b.value]
+                        end
+                        """))).run("""
+                import middle as m
+                m::set(1)
+                multi r do
+                    thread read: m::get()
+                    thread inside: m::both()
+                    thread write: m::set(2)
+                    m::set(3)
+                end
+                PRINT(r.read.value, r.inside.value, r.write.status, m::get())
                 """);
 
-        assertTrue(out.startsWith("Runtime error: Runtime Error at module:outer line 1:1:"), out);
-        assertTrue(!out.contains("must not run"), out);
+        assertTrue(out.startsWith("[THREAD ERROR] Runtime Error at module:state line 1:20: "), out);
+        assertTrue(out.endsWith("1 [ 1, 1 ] error 3\n"), out);
     }
 
     @Test void entryImportErrorsKeepThePathFreeCompatibilityFormat() {
@@ -239,5 +362,53 @@ class ImportTest {
         session.eval("import util as u\nPRINT(u::tag())\nPRINT(u::get())\n");
 
         assertEquals(List.of("10", "v2", "1"), output);   // v2 content runs; globals start fresh
+    }
+
+    /** Whatever the order of the imports, no module keeps the old one of a module loaded again. */
+    @Test void aSessionLeavesNoOldInstanceBehind() {
+        List<String> output = new ArrayList<>();
+        Map<String, String> sources = new java.util.HashMap<>(Map.of(
+                "config", "function get() do return \"old\" end\n",
+                "report", "import config as c\nfunction get() do return c::get() end\n",
+                "summary", "import report as r\nfunction get() do return r::get() end\n"));
+        Engine.Session session = new Engine().setModuleResolver(request -> modules(sources).resolve(request))
+                .session(Map.of(), output::add, ignored -> {});
+        String script = "import summary as s\nimport config as c\nPRINT(c::get(), s::get())\n";
+
+        session.eval("import report as report\nimport config as c\n");
+        session.eval(script);
+        sources.put("config", "function get() do return \"new\" end\n");
+        session.eval(script);
+        session.eval(script);
+        session.eval("PRINT(report::get())\n");
+
+        assertEquals(List.of("old old", "new new", "new new", "new"), output);
+    }
+
+    /** In a session a module imported later joins the ones already there, its globals with them. */
+    @Test void aSessionHasOneInstanceOfAModuleToo() {
+        List<String> output = new ArrayList<>();
+        Map<String, String> sources = new java.util.HashMap<>(Map.of(
+                "util", """
+                        function init(n) do ::n = n end
+                        function get() do return ::n end
+                        """,
+                "one", "import util as u\nfunction get() do return u::get() end\n",
+                "two", "import util as u\nfunction get() do return u::get() end\n"));
+        Engine.Session session = new Engine().setModuleResolver(request -> modules(sources).resolve(request))
+                .session(Map.of(), output::add, ignored -> {});
+
+        session.eval("import util as u\nu::init(1)\nimported = true\n");
+        session.eval("import one as one\nPRINT(one::get())\n");
+        session.eval("import two as two\nu::init(2)\nPRINT(one::get(), two::get())\n");
+        // re-importing a module gives its new content to the modules that use it
+        sources.put("util", "function init(n) do ::n = n end\nfunction get() do return \"new \" + ::n end\n");
+        session.eval("import util as u\nu::init(3)\nPRINT(one::get(), two::get(), u::get())\n");
+        // a rejected snippet changes nothing
+        assertThrows(com.flatide.propertee2.value.TeeError.class,
+                () -> session.eval("import util as u\nimport nowhere as n\n"));
+        session.eval("PRINT(one::get(), u::get())\n");
+
+        assertEquals(List.of("1", "2 2", "new 3 new 3 new 3", "new 3 new 3"), output);
     }
 }

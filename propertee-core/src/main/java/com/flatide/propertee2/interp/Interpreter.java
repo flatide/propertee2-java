@@ -271,51 +271,46 @@ public final class Interpreter {
         return echo[0];
     }
 
-    /** Install fully validated imports before execution; entry statements never observe partial loads. */
-    void installModules(LoadedModules loaded) {
-        // Preflight the persistent-session namespace before mutating either map. A rejected REPL
-        // snippet must not leave the aliases resolved earlier in that snippet installed.
-        //
-        // Re-binding an existing alias is allowed when the module id matches: re-running a loaded
-        // script re-resolves its imports against the CURRENT stored content — fresh instance,
-        // empty globals, possibly a newer version (the current-content semantics TeeBox debug
-        // re-runs pinned). A different module id under the same alias is a conflict, and a NEW
-        // alias may not duplicate an identity that stays bound to another alias.
-        for (Map.Entry<String, ModuleInstance> e : loaded.aliases().entrySet()) {
-            ModuleInstance existing = moduleAliases.get(e.getKey());
-            if (existing != null
-                    && !existing.source.moduleId().equals(e.getValue().source.moduleId())) {
-                throw new TeeError("Import alias '" + e.getKey() + "' is already bound to module '"
-                        + existing.source.moduleId() + "'");
-            }
+    /**
+     * Resolve and validate the source's imports, then install them all at once: a statement never sees
+     * a partial load, and a rejected session snippet leaves the aliases of earlier ones as they were.
+     *
+     * <p>In a session, importing under an alias already bound re-resolves the same module id against the
+     * CURRENT stored content — fresh instance, empty globals, possibly a newer version (the
+     * current-content semantics TeeBox debug re-runs pinned) — and with it the modules only that one
+     * used. What the other aliases use otherwise stays as it is, and a module that uses a module loaded
+     * again is given the new instance: a session, like a run, has one instance of a module and version. A different module id under a bound alias is a conflict,
+     * and a new alias may not stand for a module another alias of the session stands for.
+     */
+    public void resolveModules(RootContext root, ModuleResolver resolver) {
+        if (root.importStmt().isEmpty()) return;
+        Map<String, ModuleInstance> staying = new LinkedHashMap<>(moduleAliases);
+        List<ModuleInstance> replaced = new ArrayList<>();
+        for (ImportStmtContext imp : root.importStmt()) {
+            ModuleInstance bound = staying.remove(imp.alias.getText());
+            if (bound != null) replaced.add(bound);
         }
-        for (ModuleInstance module : loaded.instances()) {
-            ModuleInstance existing = modulesByIdentity.get(module.identity());
-            if (existing == null) continue;
-            String boundAlias = aliasOf(existing);
-            if (boundAlias != null && !loaded.aliases().containsKey(boundAlias)) {
+        Map<String, ModuleInstance> loaded = ModuleLoader.load(root, resolver, hiddenKeywords, ignoredFunctions,
+                ModuleInstance.reachable(staying.values(), replaced));
+        loaded.forEach((alias, module) -> {
+            ModuleInstance bound = moduleAliases.get(alias);
+            if (bound != null && !bound.source.moduleId().equals(module.source.moduleId())) {
+                throw new TeeError("Import alias '" + alias + "' is already bound to module '"
+                        + bound.source.moduleId() + "'");
+            }
+        });
+        for (ModuleInstance module : loaded.values()) {
+            if (staying.containsValue(module)) {
                 throw new TeeError("Duplicate import of module '" + module.identity() + "'");
             }
         }
-        for (Map.Entry<String, ModuleInstance> e : loaded.aliases().entrySet()) {
-            ModuleInstance old = moduleAliases.get(e.getKey());
-            if (old != null) modulesByIdentity.remove(old.identity());   // rebind retires the old instance
+        moduleAliases.putAll(loaded);
+        Map<String, ModuleInstance> current = ModuleInstance.reachable(loaded.values(), replaced);
+        for (ModuleInstance module : ModuleInstance.reachable(staying.values(), List.of()).values()) {
+            module.aliases.replaceAll((alias, used) -> current.getOrDefault(used.identity(), used));
         }
-        moduleAliases.putAll(loaded.aliases());
-        for (ModuleInstance module : loaded.instances()) modulesByIdentity.put(module.identity(), module);
-    }
-
-    /** The alias currently bound to this instance (identities and aliases are one-to-one). */
-    private String aliasOf(ModuleInstance instance) {
-        for (Map.Entry<String, ModuleInstance> e : moduleAliases.entrySet()) {
-            if (e.getValue() == instance) return e.getKey();
-        }
-        return null;
-    }
-
-    /** Resolve, validate, and atomically install the entry's direct imports. */
-    public void resolveModules(RootContext root, ModuleResolver resolver) {
-        installModules(ModuleLoader.load(root, resolver, hiddenKeywords, ignoredFunctions));
+        modulesByIdentity.clear();
+        modulesByIdentity.putAll(ModuleInstance.reachable(moduleAliases.values(), List.of()));
     }
 
     private Map<String, Map<String, Object>> liveModuleGlobals() {
@@ -1724,12 +1719,11 @@ public final class Interpreter {
     }
 
     private ModuleInstance resolveCallModule(FunctionCallContext fc) {
-        if (fc.moduleAlias == null) return ec().module;
-        if (ec().module != null) {
-            throw err("Imported modules cannot call entry import aliases", fc);
-        }
+        ModuleInstance current = ec().module;
+        if (fc.moduleAlias == null) return current;
         String alias = fc.moduleAlias.getText();
-        ModuleInstance module = moduleAliases.get(alias);
+        // A source sees its own aliases only: a module the module's, the entry its own.
+        ModuleInstance module = (current == null ? moduleAliases : current.aliases).get(alias);
         if (module == null) throw err("Unknown module alias '" + alias + "'", fc);
         return module;
     }

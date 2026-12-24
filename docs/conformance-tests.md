@@ -1,6 +1,6 @@
 # Conformance 테스트 목록 — v1 의미 동치 기준
 
-출처는 `propertee-java`(v1.0.0)의 84개 fixture이며 이후 스펙 배치마다 fixture를 추가했다. 현재 authoritative 목록은 `conformance/Fixtures.java`의 **189쌍**이다(spec v0.40.0에서 170을 빼고 189-191을, spec v0.41.0에서 192-193을, 0.53.0에서 스펙 변경 없이 194-195를 더했다). v0.7.0 이후로는 "v1 의미 동치"가 아니라 "**현행 스펙 동치**"가 기준이다(의도적 divergence). 과거 배치별 상세는 아래 절을 따른다.
+출처는 `propertee-java`(v1.0.0)의 84개 fixture이며 이후 스펙 배치마다 fixture를 추가했다. 현재 authoritative 목록은 `conformance/Fixtures.java`의 **194쌍**이다(spec v0.40.0에서 170을 빼고 189-191을, spec v0.41.0에서 192-193을, 0.53.0에서 스펙 변경 없이 194-195를, spec v0.42.0-v0.47.0에서 196-200을 더했다). v0.7.0 이후로는 "v1 의미 동치"가 아니라 "**현행 스펙 동치**"가 기준이다(의도적 divergence). 과거 배치별 상세는 아래 절을 따른다.
 
 ## 동치 정책
 
@@ -22,6 +22,7 @@
 | `83_type_env`, `85_file_io` | `DefaultPlatformProvider` 주입 |
 | `73_keyword_ignore`, `74_function_ignore` | `setHiddenKeywords` / `setIgnoredFunctions` |
 | `133_import_modules` | `ModuleResolver`: `util.file` latest → 2, exact `.1` → 1 |
+| `200_nested_imports` | `ModuleResolver`: `shop/*.tee`, `shop.text` latest → 2, exact `.1` → 1 |
 
 > `31_*`는 v1에서 **skip**(번호 결번). 새 repo도 동일하게 비움.
 
@@ -111,6 +112,16 @@ Java와 JavaScript는 같은 `133_import_modules.tee/.expected`와 `util/file.1.
 `util/file.2.tee` 지원 source를 사용한다. 파일 시스템 자체의 latest/fallback/containment는
 각 CLI resolver 테스트가 별도로 검증하며, 이 fixture는 host가 resolver를 주입하는 portable
 language/runtime 계약만 고정한다.
+
+## spec v0.47.0 module의 import (200)
+
+| fixture | 검증 내용 |
+|---|---|
+| `200_nested_imports` | module이 다른 module을 import; Entry와 module이 같은 module 인스턴스와 전역을 함께 씀(양쪽에서 쓰고 읽음); 다른 버전은 다른 module; 같은 alias가 소스마다 다른 module; module 사이의 인자·반환 deep-copy; worker와 module 안의 중첩 `multi`가 다른 module을 거쳐 읽는 전역의 snapshot(Entry가 import하지 않은 module 포함); import된 소스들의 top-level 미실행; Entry가 module의 alias를 쓰면 `Unknown module alias` |
+
+지원 source는 `shop/settings.tee`, `shop/invoice.tee`, `shop/text.1.tee`, `shop/text.2.tee`이고 두 런타임이 같은
+파일을 쓴다. 순환 import와 module 안의 import 에러는 메시지에 host의 source id가 들어가므로 Java
+`ImportTest`·`EngineCheckTest`·CLI `CheckTest`와 JavaScript `run_import_test.js`가 검사한다.
 
 ## spec v0.24.0 `WORDS`·공백 집합·빈 `SPLIT` 구분자 (134-135)
 

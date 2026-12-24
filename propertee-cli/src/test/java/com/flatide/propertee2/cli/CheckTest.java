@@ -120,7 +120,8 @@ class CheckTest {
         write("nested.tee", "import lib.nested as n\nPRINT(\"before\")\n");
         write("caps.tee", "import lib.caps as c\nPRINT(\"before\")\n");
         write("lib/broken.tee", "function f() do\n    x = (\nend\n");
-        write("lib/nested.tee", "import lib.caps as c\n");
+        write("lib/nested.tee", "import lib.circle as c\n");
+        write("lib/circle.tee", "import lib.nested as n\n");
         write("lib/caps.tee", "function LOUD() do\nend\n");
         String expecting = "{'(', '-', '{', '[', 'not', 'true', 'false', 'null', '::', ID, INTEGER, STRING}";
         Map<String, String> cases = new java.util.LinkedHashMap<>();
@@ -130,7 +131,7 @@ class CheckTest {
         cases.put("on_error.tee", "Runtime error: Runtime Error at line 2:1: 'onerror' must come right after the imports\n");
         cases.put("missing.tee", "Runtime error: Runtime Error at line 1:1: Module 'nowhere' was not found\n");
         cases.put("broken.tee", "Runtime error: Runtime Error at {DIR}/lib/broken.tee line 3:1: Invalid module 'lib.broken': syntax error at 3:1 - mismatched input 'end' expecting " + expecting + "\n");
-        cases.put("nested.tee", "Runtime error: Runtime Error at {DIR}/lib/nested.tee line 1:1: Imported module 'lib.nested' cannot contain import statements\n");
+        cases.put("nested.tee", "Runtime error: Runtime Error at {DIR}/lib/circle.tee line 1:1: Circular import: lib.nested -> lib.circle -> lib.nested\n");
         cases.put("caps.tee", "Runtime error: Runtime Error at {DIR}/lib/caps.tee line 1:1: Cannot define function 'LOUD': all-uppercase names are reserved for built-in and host functions\n");
         cases.forEach((file, error) -> {
             Run checked = check(path(file), null);

@@ -1,5 +1,8 @@
 # ProperTee import 설계 및 구현 계획
 
+> 2026-08-25(스펙 v0.23.0) 당시의 기록이다. depth 1 제한은 스펙 v0.47.0에서 없어졌다: import된 source도
+> 다른 module을 import할 수 있고, 순환 import만 거부한다.
+
 ## 1. 확정된 언어 계약
 
 ```propertee

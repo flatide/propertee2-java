@@ -143,7 +143,9 @@ public final class Fixtures {
             // spec v0.45.0: PROGRESS — a thread's progress, read by its block's monitor
             "198_progress",
             // spec v0.46.0: LIST_DIR / LIST_DIR_NAMES options — type and hidden (host-injected testDir)
-            "199_list_dir_options");
+            "199_list_dir_options",
+            // spec v0.47.0: an imported module imports other modules (host-resolved shop/*.tee)
+            "200_nested_imports");
 
     /** Load a fixture's source ({@code <name>.tee}) from the test classpath. */
     public static String source(String name) {
