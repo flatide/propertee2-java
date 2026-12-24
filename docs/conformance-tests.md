@@ -153,7 +153,7 @@ BOM, C0 제어 문자 등)를 둘러싼 경우는 `.expected`를 ASCII로 유지
 | fixture | 검증 내용 |
 |---|---|
 | `140_list_dir_pattern` | (85처럼 `testDir` 주입) `LIST_DIR_NAMES`의 이름순 정렬(점으로 시작하는 이름은 v0.46.0부터 `{"hidden": true}`로 요청해서 포함)과 항목별 `{name, type}`(파일 `"file"`, 디렉터리 `"dir"`, v0.28.0), glob `*`(앞의 `.`도 맞음)·`?`·`{a,b}`·`[ab]`·`[!.a-c]`·`\[`(글자 그대로)·맞는 것 없음(빈 배열), 같은 패턴의 `LIST_DIR`(파일 크기, 디렉터리 size 0), 빈 패턴·`/`가 든 패턴·닫히지 않은 `[`의 error Result 메시지 |
-| `199_list_dir_options` | spec v0.46.0(`testDir` 주입): 숨김 항목은 기본으로 빠지고 패턴이 점으로 시작해도 `{"hidden": true}`여야 나열됨; `type` 하나·쉼표로 구분한 여러 개·종류 앞뒤 공백·맞는 것 없음; `type`과 `hidden` 함께; 패턴 없이 옵션만; 빈 객체와 `null`은 옵션 없음; 없는 종류(`folder`, `File`, 빈 종류)와 없는 옵션의 error Result, 패턴 오류가 먼저; 객체가 아닌 옵션·문자열이 아닌 `type`·불리언이 아닌 `hidden`의 런타임 에러 |
+| `199_list_dir_options` | spec v0.46.0(`testDir` 주입): 숨김 항목은 기본으로 빠지고 패턴이 점으로 시작해도 `{"hidden": true}`여야 나열됨; `type` 하나·쉼표로 구분한 여러 개·종류 앞뒤 공백·맞는 것 없음; `type`과 `hidden` 함께; 패턴 없이 옵션만; 빈 객체와 `null`은 옵션 없음; 없는 종류(`folder`, `File`, 빈 종류)와 없는 옵션의 error Result, 패턴 오류가 먼저; 객체가 아닌 옵션·문자열이 아닌 `type`·불리언이 아닌 `hidden`의 런타임 에러(에러 줄이 찍히는 순서가 실행마다 달라지지 않도록 스레드를 하나씩 실행: `limit 1`) |
 
 심볼릭 링크(`LIST_DIR`: 파일·디렉터리를 가리키는 링크는 대상으로, 깨진 링크·순환 링크·접근할 수
 없는 대상은 `"link"`; `LIST_DIR_NAMES`: 모든 링크가 `"link"`), 읽을 수 없는 디렉터리와 항목을 확인할

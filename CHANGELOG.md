@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Tests:** fixture `199_list_dir_options` runs the threads of its last block one at a time
+  (`limit 1`). Calls to file functions run side by side, the check of their arguments included, so
+  the order of the error lines varied and the test could fail with nothing wrong. No runtime change.
+
 ## 0.61.0
 
 **Spec v0.46.0 — `LIST_DIR`: options for types and hidden entries.** No grammar change (193
