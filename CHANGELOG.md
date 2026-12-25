@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.63.0
+
+**Spec v0.48.0 — a loop goes over a copy of its collection.** No grammar change (198 conformance
+fixtures; `204_loop_goes_over_a_copy` is new).
+
+- **Behavior change: a loop goes over a deep copy taken when it starts.** The copy was of the outer
+  array or object only, so a change the body made inside an element still to come (`a.2.x = 9`)
+  showed in the loop variable, while an element assigned (`a.3 = 9`) did not. Neither does now. The
+  variable is changed at once and keeps the change after the loop; the current element is read with
+  the key (`a.$i.x`). An element is not copied again for the loop variable and is let go when
+  the loop has passed it, so a whole loop copies as much as before. The copy is made at once,
+  though: it takes the memory of an assignment, and a loop that ends early with `break` has copied
+  the rest too. A `FILE_LINES` array is still streamed.
+- **A thread's value in the result is its own.** Threads that returned the same global
+  (`return ::list`) shared one value: after `r.a.value.1 = 99`, `r.b.value` had changed too. The
+  value is now copied into the result, as an assignment copies it, and so is what an `onstop` block
+  returns. No spec change.
+- **Tests:** fixtures `201_thread_values`, `202_thread_turns` and `203_loop_over_changed_collection`.
+  The last two fix where a thread's turn ends and that an element assigned during a loop does not
+  reach it, which this engine always did and the JavaScript runtime did not. `LoopMemoryTest`: a loop
+  does not keep what its body puts into the loop variable.
+
 ## 0.62.0
 
 **Spec v0.47.0 — a module can import other modules.** No grammar change (194 conformance fixtures;

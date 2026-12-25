@@ -1,8 +1,8 @@
 # propertee2-java runtime notes
 
 The language is specified in [`LANGUAGE.md`](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md)
-in the ProperTee repository, and this repository keeps no copy of it. propertee2-java 0.62.0
-implements spec **v0.47.0**; [Spec versions and releases](#spec-versions-and-releases) gives the
+in the ProperTee repository, and this repository keeps no copy of it. propertee2-java 0.63.0
+implements spec **v0.48.0**; [Spec versions and releases](#spec-versions-and-releases) gives the
 release that implemented each version.
 
 These notes say how this runtime carries out the spec: the classes behind a rule, the Java host
@@ -45,6 +45,16 @@ FLOOR/CEIL/ROUND/TRUNC without digits. A host's `Long` gets its box in `Values.d
 external results, the v1 façade's raw builtin results and injected properties — and one beyond the
 range becomes the nearest `Double`, as `Values.fromLong` does for file sizes and times. Fixtures
 107–110, 115, 157.
+
+## [Loops](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#loops)
+
+**0.63.0** (spec v0.48.0). `Interpreter.iterableValues` / `iterableEntries` deep-copy the collection
+when a loop starts, and the loop takes each element out of that copy for the loop variable. There is
+no second copy, and what the body puts into the variable (`row.text = READ_FILE(...)`) can be
+collected as soon as the loop goes on; a loop that kept the elements would hold all of it until it
+ended (`LoopMemoryTest`). An array of `FILE_LINES` that nothing has loaded is streamed instead
+([Going through a file line by line](#going-through-a-file-line-by-line)). Fixtures
+`203_loop_over_changed_collection` and `204_loop_goes_over_a_copy`.
 
 ## [Debug Statement](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md#debug-statement)
 
@@ -438,6 +448,7 @@ The release that first implemented each spec version (the details are in
 
 | Spec | propertee2-java |
 | --- | --- |
+| v0.48.0 | 0.63.0 |
 | v0.47.0 | 0.62.0 |
 | v0.46.0 | 0.61.0 |
 | v0.45.0 | 0.60.0 |

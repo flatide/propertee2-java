@@ -52,7 +52,7 @@
 
 ## 6. 복사 의미 (COW)
 
-- 대입·루프 변수 바인딩 시 값은 `deepCopy`(테스트 68 `cow_semantics`, 69 `thread_isolation`가 검증). 새 런타임도 동일 deepCopy 지점 유지.
+- 대입할 때는 값을, loop가 시작할 때는 도는 배열·객체를 통째로(spec v0.48.0, 테스트 204) `deepCopy`한다(테스트 68 `cow_semantics`, 69 `thread_isolation`가 검증). 새 런타임도 동일 deepCopy 지점 유지.
 
 ## 7. Result 패턴 (외부 함수/스레드 결과)
 

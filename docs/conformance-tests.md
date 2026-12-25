@@ -1,6 +1,6 @@
 # Conformance 테스트 목록 — v1 의미 동치 기준
 
-출처는 `propertee-java`(v1.0.0)의 84개 fixture이며 이후 스펙 배치마다 fixture를 추가했다. 현재 authoritative 목록은 `conformance/Fixtures.java`의 **194쌍**이다(spec v0.40.0에서 170을 빼고 189-191을, spec v0.41.0에서 192-193을, 0.53.0에서 스펙 변경 없이 194-195를, spec v0.42.0-v0.47.0에서 196-200을 더했다). v0.7.0 이후로는 "v1 의미 동치"가 아니라 "**현행 스펙 동치**"가 기준이다(의도적 divergence). 과거 배치별 상세는 아래 절을 따른다.
+출처는 `propertee-java`(v1.0.0)의 84개 fixture이며 이후 스펙 배치마다 fixture를 추가했다. 현재 authoritative 목록은 `conformance/Fixtures.java`의 **198쌍**이다(spec v0.40.0에서 170을 빼고 189-191을, spec v0.41.0에서 192-193을, 0.53.0에서 스펙 변경 없이 194-195를, spec v0.42.0-v0.47.0에서 196-200을, 0.62.0 뒤에 스펙 변경 없이 201-203을, spec v0.48.0에서 204를 더했다). v0.7.0 이후로는 "v1 의미 동치"가 아니라 "**현행 스펙 동치**"가 기준이다(의도적 divergence). 과거 배치별 상세는 아래 절을 따른다.
 
 ## 동치 정책
 
@@ -319,6 +319,20 @@ Java 쪽 문구와 위치는 `value/JsonParserTest`가 검사하고, 무작위�
 | `189_handler_names` | `onerror 이름`이 에러(`message`·`line`)를 받고 핸들러가 부른 함수에 넘길 수 있음; 런타임은 `_ERROR`를 설정하지 않음(스크립트의 변수 그대로); `on`·`error`·`stop`·`config.on`은 평범한 이름; `onstop 이름`의 `message`는 `Stopped by the monitor`; 이름 없는 `onstop`도 실행됨 |
 
 `170_error_on_error_name`(`on` 뒤의 다른 단어)은 삭제했다: 이제 파서의 문법 에러이고, `OnErrorTest.theTwoWordFormsAreSyntaxErrors`가 `on error do`·`on stop do`·`on test do`를 본다. 다른 fixture는 표기만 바뀌었다 — `on error do` → `onerror e do`(`_ERROR` → `e`), `on stop do` → `onstop do` — 그리고 기대 출력이 바뀐 것은 메시지(168·169·187·188: `'onerror'`·`'onstop'`)와 이름으로 받은 멈춘 이유(181·184)다. 여러 키를 따로 넘기던 호출(181·182·183·186)은 키 배열이 되었고, 멈춘 항목의 값이 `{}` 대신 멈춤의 메시지가 되어 181·182·183·185의 기대 출력이 바뀌었으며, 186은 빈 배열·배열 안의 잘못된 키·세 번째 인자 에러를 더 본다.
+
+## 스레드의 값과 차례, loop가 도는 값 (201-203, 스펙 변경 없음)
+
+| fixture | 검증 내용 |
+|---|---|
+| `201_thread_values` | 결과에 든 스레드의 값은 저마다의 것: 같은 전역을 돌려준 두 스레드(`return ::list`), 한 값 안에 두 번 든 전역(`[::point, ::point]`), 멈춘 스레드의 `onstop` 블록이 돌려준 전역, 중첩 블록의 결과 — 하나에 써도 다른 것과 전역은 그대로; 결과 이름이 없는 뒤 블록은 앞 블록의 결과를 바꾸지 않음; 복사된 genuine Result는 genuine Result |
+| `202_thread_turns` | 스레드의 차례가 끝나는 곳은 문장이 끝난 뒤: `if`·`elseif`·loop·부른 함수·`otherwise` 블록 안의 문장도, 그 문장을 품은 문장도 차례를 하나씩 끝냄; loop 반복 자체(빈 본문)는 차례를 끝내지 않고 `debug`는 다른 문장처럼 끝냄; 내장 함수를 스레드 함수로 띄우면 제 차례에 실행됨; `limit` 아래 기다리던 스레드는 시작할 때 순서의 맨 뒤에 섬(중첩 블록의 스레드보다 뒤); 시작하지 않은 스레드를 멈추면 `onstop`이 실행되지 않음; 스스로 멈춘 스레드의 함수는 다른 스레드가 실행되기 전에 끝나고 `onstop` 블록이 바로 시작됨; loop 반복의 시작도 멈춤 지점이라, 인자 안에서 스스로 멈춘 스레드는 이어서 부른 함수의 loop 본문을 실행하지 않음; monitor가 함께 멈춘 스레드들은 블록에 적힌 순서로 끝남; `[THREAD ERROR]`는 monitor의 마지막 반복보다 먼저 |
+| `203_loop_over_changed_collection` | loop는 시작할 때 배열·객체에 있던 원소를 돎: 본문이 그 변수의 원소를 바꾸거나(`a.3 = 9`) 더하거나, 변수에 새 값을 대입하거나, 부른 함수가 전역을 바꿔도 loop에 나오는 값과 횟수는 그대로이고, 바뀐 값은 loop 뒤 변수에서 보임; 배열·객체, 값만·키와 값, 멤버(`r.list`), 같은 배열의 중첩 loop, 스레드의 지역 변수; 배열·객체를 돌려주는 내장 함수(`PUSH`·`POP`·`CONCAT`·`SLICE`·`SORT_BY`·`SORT_BY_DESC`·`REVERSE`·`VALUES`·`ENTRIES`·`MERGE`·`REMOVE_KEY`)의 결과는 원소의 복사본을 담음 |
+
+## spec v0.48.0 loop가 도는 복사본 (204)
+
+| fixture | 검증 내용 |
+|---|---|
+| `204_loop_goes_over_a_copy` | loop는 시작할 때 만든 깊은 복사본을 돎: 본문이나 본문이 부른 함수가 뒤에 나올 원소의 안쪽을 바꿔도(`a.2.x = 9`, `a.2.1 = …`, `o.b.deep.1.m = 9`) loop 변수에는 시작할 때의 값이 나오고, 바뀐 값은 변수에서 바로, loop 뒤에도 보임; 원소를 하나씩 고치기(`a.$i = v * 2`, `orders.$i.total = …`); 지금의 원소는 `a.$i`로 읽음; `PUSH`로 더해도 횟수는 그대로; `null` 원소와 멤버; 변수를 원소로 쓴 리터럴(`[one, two]`); 바깥 loop 변수의 배열을 도는 안쪽 loop, 같은 배열의 중첩 loop; 설정 단계가 전역을 바꾸는 동안 스냅샷을 도는 스레드 |
 
 ## 카테고리별 목록 (v1 유래 84 fixtures)
 

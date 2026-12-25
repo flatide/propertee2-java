@@ -145,7 +145,12 @@ public final class Fixtures {
             // spec v0.46.0: LIST_DIR / LIST_DIR_NAMES options — type and hidden (host-injected testDir)
             "199_list_dir_options",
             // spec v0.47.0: an imported module imports other modules (host-resolved shop/*.tee)
-            "200_nested_imports");
+            "200_nested_imports",
+            // What every runtime must agree on though no spec version changed it: a thread's value in
+            // the result is its own, where a thread's turn ends, and what a loop goes over
+            "201_thread_values", "202_thread_turns", "203_loop_over_changed_collection",
+            // spec v0.48.0: a loop goes over a deep copy taken when it starts
+            "204_loop_goes_over_a_copy");
 
     /** Load a fixture's source ({@code <name>.tee}) from the test classpath. */
     public static String source(String name) {

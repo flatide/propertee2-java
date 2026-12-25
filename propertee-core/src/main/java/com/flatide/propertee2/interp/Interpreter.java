@@ -662,7 +662,8 @@ public final class Interpreter {
                     s.checkpoint();
                     Object r = invokeNamed(p.funcName(), p.args(), p.call());
                     s.stopPoint();            // a built-in as the thread's function: `thread a: STOP_THREAD("a")`
-                    collection.put(p.key(), Result.ok(r));
+                    // a copy: two threads that return the same global each have their own value
+                    collection.put(p.key(), Result.ok(Values.deepCopy(r)));
                     if (threadObserver != null) threadObserver.completed(tid, r);
                 } catch (DebugQuit e) {
                     // A debugger quit from a worker must end the WHOLE run, not become a thread
@@ -684,7 +685,7 @@ public final class Interpreter {
                     // The value is what its `onstop` block returned (callUserInContext ran it), else
                     // the stop's message.
                     Object value = stoppedValue(slot);
-                    collection.put(p.key(), Result.stopped(value));
+                    collection.put(p.key(), Result.stopped(Values.deepCopy(value)));
                     if (threadObserver != null) threadObserver.stopped(tid, value);
                 } catch (Throwable e) {
                     // TeeError, a stray control-flow signal, or a Java Error out of the body (a host
@@ -1290,12 +1291,13 @@ public final class Interpreter {
             streamLoop(lazy, null, var, infinite, v.block(), v);
             return;
         }
-        int count = 0;
-        for (Object element : iterableValues(coll, v)) {
+        List<Object> own = iterableValues(coll, v);
+        for (int count = 0; count < own.size(); count++) {
             if (!infinite && count >= maxIterations && loopLimitExceeded(v)) break;
-            bindLocal(var, element);                // deepCopy => loop var is independent (68 test 7)
+            // Taken out of the loop's copy: the variable's own from here (68 test 7), and with it goes
+            // what the body puts into it — the loop must not keep that until it ends.
+            currentScope().put(var, own.set(count, null));
             if (runBody(v.block())) break;
-            count++;
         }
     }
 
@@ -1308,13 +1310,13 @@ public final class Interpreter {
             streamLoop(lazy, keyVar, valVar, infinite, kv.block(), kv);
             return;
         }
-        int count = 0;
-        for (Map.Entry<Object, Object> entry : iterableEntries(coll, kv)) {
+        List<Map.Entry<Object, Object>> own = iterableEntries(coll, kv);
+        for (int count = 0; count < own.size(); count++) {
             if (!infinite && count >= maxIterations && loopLimitExceeded(kv)) break;
-            bindLocal(keyVar, entry.getKey());
-            bindLocal(valVar, entry.getValue());
+            Map.Entry<Object, Object> entry = own.set(count, null);   // taken out, as in valueLoop
+            currentScope().put(keyVar, entry.getKey());
+            currentScope().put(valVar, entry.getValue());
             if (runBody(kv.block())) break;
-            count++;
         }
     }
 
@@ -1331,26 +1333,33 @@ public final class Interpreter {
         return false;
     }
 
+    /**
+     * What a loop goes over: a deep copy taken when it starts (spec v0.48.0), so nothing its body
+     * does to the collection reaches the elements still to come, a change inside one included.
+     */
     private List<Object> iterableValues(Object coll, ParserRuleContext ctx) {
-        if (coll instanceof List<?> list) return new ArrayList<>(list);
-        if (coll instanceof Map<?, ?> map) return new ArrayList<>(map.values());
+        Object own = Values.deepCopy(coll);
+        if (own instanceof List<?> list) return new ArrayList<>(list);
+        if (own instanceof Map<?, ?> map) return new ArrayList<>(map.values());
         throw err("Cannot iterate over " + Values.typeName(coll), ctx);
     }
 
+    /** {@link #iterableValues} with the keys: an array's are its positions, from 1. */
     private List<Map.Entry<Object, Object>> iterableEntries(Object coll, ParserRuleContext ctx) {
+        Object own = Values.deepCopy(coll);
         List<Map.Entry<Object, Object>> out = new ArrayList<>();
-        if (coll instanceof List<?> list) {
+        if (own instanceof List<?> list) {
             for (int i = 0; i < list.size(); i++) out.add(Map.entry(i + 1, (Object) list.get(i))); // 1-based key
             return out;
         }
-        if (coll instanceof Map<?, ?> map) {
+        if (own instanceof Map<?, ?> map) {
             for (Map.Entry<?, ?> e : map.entrySet()) out.add(Map.entry((Object) e.getKey(), (Object) e.getValue()));
             return out;
         }
         throw err("Cannot iterate over " + Values.typeName(coll), ctx);
     }
 
-    /** Bind a loop var into the current scope as an independent deep copy. */
+    /** Bind a variable the language sets into the current scope as an independent deep copy. */
     private void bindLocal(String name, Object value) {
         currentScope().put(name, Values.deepCopy(value));
     }

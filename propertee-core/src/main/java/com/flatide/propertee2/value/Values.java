@@ -111,7 +111,7 @@ public final class Values {
     }
 
     /**
-     * Copy-on-write deep copy applied at assignment and loop binding (value-model §6;
+     * Copy-on-write deep copy applied at assignment and to what a loop goes over (value-model §6;
      * tests 68_cow_semantics, 69_thread_isolation). Numbers/strings/booleans are
      * immutable and returned as-is; objects/arrays are copied recursively. {@code null} is passed
      * through, so a copy of it is still written {@code null} (spec v0.41.0).
