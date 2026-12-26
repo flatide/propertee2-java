@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Tests: fixture `66_sort` pins the order of strings, by character code, which spec v0.48.0 now states
+  ("Order of Text"). The runtime had it; nothing in it changed.
+
 ## 0.63.0
 
 **Spec v0.48.0 — a loop goes over a copy of its collection.** No grammar change (198 conformance
