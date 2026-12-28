@@ -1,7 +1,7 @@
 # propertee2-java runtime notes
 
 The language is specified in [`LANGUAGE.md`](https://github.com/flatide/ProperTee/blob/main/LANGUAGE.md)
-in the ProperTee repository, and this repository keeps no copy of it. propertee2-java 0.63.0
+in the ProperTee repository, and this repository keeps no copy of it. propertee2-java 0.63.1
 implements spec **v0.48.0**; [Spec versions and releases](#spec-versions-and-releases) gives the
 release that implemented each version.
 
@@ -251,8 +251,8 @@ thread, code already off the baton, the all-stop pause). A whole-use load and a 
 blocking unit each; a snapshot value shared by `multi` workers is loaded once under its own
 monitor. Host boundaries — the top-level `return`, `Engine.Outcome.result()`, external function
 arguments, `TypeChecker.deepCopy` — read the array in full (`Values.materialize`). A copy of an array
-not read yet shares the recipe; once read, the script may have put objects into it, so a copy
-(`LazyLines.copy`, `Values.materialize`) is a deep one like any array's. The limits are
+not read yet shares the recipe; once read, the script may have put objects into it, so since 0.63.1
+a copy (`LazyLines.copy`, `Values.materialize`) is a deep one like any array's. The limits are
 `Engine.setFileLinesLimits` / the façade's `setFileLinesLimits`; the change detection also counts
 this run's own `WRITE_FILE`/`WRITE_LINES`/`WRITE_JSON_FILE`/`DELETE_FILE` per path
 (`Builtins.noteRewrite`), which no size or timestamp could reveal.

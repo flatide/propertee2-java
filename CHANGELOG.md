@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.63.1
+
+**A copy of a `FILE_LINES` array is a deep copy.** No language change (spec v0.48.0, 198 conformance
+fixtures; `66_sort` and `138_file_lines` check more). Found by the review of a change to the Rust port.
 
 - **A copy of a `FILE_LINES` array copies what the script put into it.** Once such an array is read it
   is an ordinary array, but a copy of it was of the array only: after `lines.1 = {"n": 1}`, the
