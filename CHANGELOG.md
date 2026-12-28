@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **A copy of a `FILE_LINES` array copies what the script put into it.** Once such an array is read it
+  is an ordinary array, but a copy of it was of the array only: after `lines.1 = {"n": 1}`, the
+  object in it was shared by every copy, so `other = lines` and then `other.1.n = 2` changed
+  `lines.1.n` too. So did a function changing its argument, and a loop variable
+  (`loop row in lines`) changed the array. A host function got the script's own object as well, and
+  one that changed its argument changed the script's array. After `y.1.all = x` such an array could
+  hold itself, and printing it ended the engine with a `StackOverflowError`. All of them are deep
+  copies now, as the spec says and as every other array was. Lines, which are texts, were never
+  affected, and neither is an array that nothing has read yet. A copy of a read array takes as long
+  as a copy of any array of that size. No spec change. (`FileLinesTest`, fixture `138_file_lines`)
 - Tests: fixture `66_sort` pins the order of strings, by character code, which spec v0.48.0 now states
   ("Order of Text"). The runtime had it; nothing in it changed.
 

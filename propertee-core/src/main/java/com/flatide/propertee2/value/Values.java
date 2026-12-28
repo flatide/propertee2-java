@@ -153,9 +153,8 @@ public final class Values {
             for (Map.Entry<String, Object> e : src.entrySet()) out.put(e.getKey(), materialize(e.getValue()));
             return out;
         }
-        if (v instanceof LazyLines lazy) return new ArrayList<Object>(lazy);   // iterating reads the file
         if (v instanceof List) {
-            List<Object> src = (List<Object>) v;
+            List<Object> src = (v instanceof LazyLines lazy) ? lazy.load() : (List<Object>) v;   // reads the file
             List<Object> out = new ArrayList<>(src.size());
             for (Object e : src) out.add(materialize(e));
             return out;

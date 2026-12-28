@@ -157,6 +157,36 @@ class FileLinesTest {
         assertTrue(Builtins.standard((PlatformProvider) null).names().contains("FILE_LINES"));
     }
 
+    /** Once read it is an ordinary array: an object the script put into it is copied with it, everywhere. */
+    @Test @SuppressWarnings("unchecked") void whatIsPutIntoItIsCopiedWithIt() throws IOException {
+        Path f = file("o.txt", "a\nb\n");
+        Engine e = new Engine();
+        // a host that changes what it is given reaches neither the script's array nor a running loop
+        e.registerExternal("CHANGE", a -> {
+            ((List<Object>) ((Map<String, Object>) ((List<Object>) a.get(0)).get(0)).get("items")).set(2, 99);
+            return 1;
+        });
+        String put = "x = FILE_LINES(f)\nx.1 = {\"items\": [1, 2, 3]}\n";
+        assertEquals("1\n2\n3\n[ 1, 2, 3 ]\n", run(e, put
+                + "loop n in x.1.items do\n    CHANGE(x)\n    PRINT(n)\nend\nPRINT(x.1.items)\n", f));
+
+        // nor does a FILE_LINES array put into another one reach the host unread
+        e.registerExternal("KIND", a -> ((List<?>) a.get(0)).get(0).getClass().getSimpleName());
+        assertEquals("ArrayList\n", run(e, "x = FILE_LINES(f)\nx.1 = FILE_LINES(f)\nPRINT(KIND(x).value)\n", f));
+
+        // a variable, a member, a thread's argument and its value in the result
+        assertEquals("[ 1, 2, 3 ] [ 7, 2, 3 ] [ 8, 2, 3 ] [ 9, 2, 3 ] [ 10, 2, 3 ]\n", run(put
+                + "function change(t) do\n    t.1.items.1 = 9\n    return t\nend\n"
+                + "function same() do\n    return ::x\nend\n"
+                + "y = x\ny.1.items.1 = 7\nbox = {\"x\": x}\nbox.x.1.items.1 = 8\n"
+                + "multi r do\n    thread a: change(::x)\n    thread b: same()\nend\nr.b.value.1.items.1 = 10\n"
+                + "PRINT(x.1.items, y.1.items, box.x.1.items, r.a.value.1.items, r.b.value.1.items)\n", f));
+
+        // so the array cannot come to hold itself, which no display or copy would ever finish
+        assertEquals("[ { \"n\": 1, \"all\": [ { \"n\": 1 }, 'b' ] }, 'b' ]\n",
+                run("x = FILE_LINES(f)\nx.1 = {\"n\": 1}\ny = x\ny.1.all = x\nPRINT(y)\n", f));
+    }
+
     @Test void oneValueSharedByManyThreads() throws IOException {
         StringBuilder sb = new StringBuilder();
         for (int i = 1; i <= 3000; i++) sb.append("row ").append(i).append('\n');

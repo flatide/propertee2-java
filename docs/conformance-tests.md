@@ -151,7 +151,7 @@ BOM, C0 제어 문자 등)를 둘러싼 경우는 `.expected`를 ASCII로 유지
 
 | fixture | 검증 내용 |
 |---|---|
-| `138_file_lines` | (85처럼 `testDir` 주입) 키-값 루프와 값 루프의 스트리밍(헤더 `continue`, `break`), `LEN`, `TYPE_OF`·인덱스·`SLICE`·`SORT`·`JOIN`·`CONTAINS`·표시·`JSON_FORMAT`·`==`·`IS_RESULT`가 `UNWRAP(READ_LINES(path))` 배열과 동일, 아직 읽지 않은 값의 복사본 독립성(요소 할당), 함수 인자로 전달, `multi` 워커가 스냅샷 값과 setup에서 만든 값을 각자 스트리밍, 호출 뒤 `APPEND_FILE`한 줄은 기존 배열에 없고 새 호출에는 있음, `\r\n`·`\r`·빈 줄·끝 줄바꿈 없는 마지막 줄·빈 파일 |
+| `138_file_lines` | (85처럼 `testDir` 주입) 키-값 루프와 값 루프의 스트리밍(헤더 `continue`, `break`), `LEN`, `TYPE_OF`·인덱스·`SLICE`·`SORT`·`JOIN`·`CONTAINS`·표시·`JSON_FORMAT`·`==`·`IS_RESULT`가 `UNWRAP(READ_LINES(path))` 배열과 동일, 아직 읽지 않은 값의 복사본 독립성(요소 할당), 읽은 배열에 넣은 객체도 함께 복사됨(대입·함수 인자·루프), 함수 인자로 전달, `multi` 워커가 스냅샷 값과 setup에서 만든 값을 각자 스트리밍, 호출 뒤 `APPEND_FILE`한 줄은 기존 배열에 없고 새 호출에는 있음, `\r\n`·`\r`·빈 줄·끝 줄바꿈 없는 마지막 줄·빈 파일 |
 | `139_error_file_lines_missing` | 없는 파일의 `FILE_LINES("/no/such/dir/users.csv")` → 호출 시점 런타임 에러 `FILE_LINES() cannot read '/no/such/dir/users.csv': no such file` (Result가 아님) |
 
 파일이 호출 뒤 바뀐 경우(잘림·삭제·다시 쓰기·스크립트 자신의 `WRITE_FILE`), 잘못된 UTF-8, 줄 길이

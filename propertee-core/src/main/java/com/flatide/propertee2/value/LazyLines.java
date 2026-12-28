@@ -196,7 +196,7 @@ public final class LazyLines extends AbstractList<Object> {
     public Object copy() {
         ArrayList<Object> l = loaded;
         if (l == null) return new LazyLines(source);
-        return new ArrayList<Object>(l);                // strings: nothing deeper to copy
+        return Values.deepCopy(l);                      // the script may have put objects or arrays into it
     }
 
     /**
@@ -219,7 +219,8 @@ public final class LazyLines extends AbstractList<Object> {
         return new TeeError("FILE_LINES() cannot read '" + source.path + "': " + e.getMessage());
     }
 
-    private ArrayList<Object> load() {
+    /** The lines, read now if they were not yet: this value's own list, not a copy. */
+    ArrayList<Object> load() {
         ArrayList<Object> l = loaded;
         if (l != null) return l;
         if (source.size > source.loadLimit) {
